@@ -1,0 +1,2 @@
+# float -> i64 keeps full 64-bit magnitude (32-bit truncation would trap).
+Println!(@as(4294967297.0, i64))

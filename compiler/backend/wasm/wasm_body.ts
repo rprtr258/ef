@@ -77,7 +77,6 @@ const UN_OPS: Record<number, ((v: binaryen.ExpressionRef) => binaryen.Expression
   [w.F32_ABS]: (v) => MOD.f32.abs(v), [w.F32_NEG]: (v) => MOD.f32.neg(v),
   [w.F32_TRUNC]: (v) => MOD.f32.trunc(v), [w.F32_SQRT]: (v) => MOD.f32.sqrt(v),
   [w.I64_TRUNC_F64]: (v) => MOD.i64.trunc_s.f64(v), [w.I32_WRAP_I64]: (v) => MOD.i32.wrap(v),
-  [w.TRUNC_F64]: (v) => MOD.i32.trunc_s.f64(v),
   [w.CONV_I32]: (v) => MOD.f64.convert_s.i32(v), [w.CONV_I32_U]: (v) => MOD.f64.convert_u.i32(v),
   [w.CONV_F32_I32]: (v) => MOD.f32.convert_s.i32(v), [w.CONV_F32_U32]: (v) => MOD.f32.convert_u.i32(v),
   [w.CONV_F32_I64]: (v) => MOD.f32.convert_s.i64(v), [w.CONV_F32_U64]: (v) => MOD.f32.convert_u.i64(v),
