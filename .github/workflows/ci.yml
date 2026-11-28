@@ -1,7 +1,7 @@
 name: CI
 
 # Runs the monorepo gates (package.json's `ci` script) as independent jobs:
-# typecheck, lint (eslint + knip), runtime-deps check, and the test suite.
+# lint (typecheck + eslint + knip), runtime-deps check, and the test suite.
 on:
   push:
     branches: [master]
@@ -12,8 +12,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  typecheck:
-    name: Typecheck
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -25,17 +25,6 @@ jobs:
 
       - name: Typecheck
         run: bun run typecheck
-
-  lint:
-    name: Lint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: oven-sh/setup-bun@v2
-
-      - name: Install workspace dependencies
-        run: bun install --frozen-lockfile
 
       - name: Lint
         run: bun run lint
@@ -67,3 +56,18 @@ jobs:
 
       - name: Test
         run: bun test --parallel
+
+  actionlint:
+    name: Actions lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # No version argument = downloads the latest stable actionlint release
+      - name: Download actionlint
+        run: bash <(curl https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
+
+      - name: Check workflows
+        run: |
+          echo "::add-matcher::.github/actionlint-matcher.json"
+          ./actionlint -no-color
