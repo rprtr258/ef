@@ -9,7 +9,9 @@ import {readFile} from "node:fs/promises";
 import {dirname, join, relative, resolve} from "node:path";
 import pkgJson from "../package.json";
 
-const ENTRIES = ["cli.ts"]; // runtime entry points; extend when a new one is added
+// Runtime entry points — package.json's "module" field is the SSOT (a new
+// standalone entry updates it and this reads it).
+const ENTRIES: string[] = [pkgJson.module];
 
 type PkgJson = {
   dependencies?: Record<string, string>,
