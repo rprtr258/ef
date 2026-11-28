@@ -14,27 +14,11 @@ import {showT, TypeError_} from "./type_display.ts";
 export type {
   Effs, FunT, NumName, Prim, TupField, TupT, Type, Var,
 } from "../prims.ts";
-export {FLOAT_NAMES, INT_NAMES, NUMERIC_NAMES} from "../prims.ts";
+export {FLOAT_NAMES, INT_NAMES, NUMERIC_NAMES, widthOf} from "../prims.ts";
 import {
-  FLOAT_NAMES, INT_NAMES, NUMERIC_NAMES, type EffVar, type Effs, type NumName,
+  FLOAT_NAMES, NUMERIC_NAMES, widthOf, type EffVar, type Effs, type NumName,
   type Prim, type Type, type Var,
 } from "../prims.ts";
-
-// The numeric width of a resolved type: concrete widths as-is, untyped
-// int/float num types lowered to their defaults (int → i64, float → f64 —
-// literal defaulting, not width conversion). This is THE backend lowering
-// point: stamps.ts and the wasm devirtualizer read widths only through it,
-// so untyped num types surviving the checker never leak into codegen.
-// null for non-numeric types.
-
-export function widthOf(t: Type): {w: NumName, concrete: boolean} | null {
-  if (t.tag !== "prim") return null;
-  const n = t.name as NumName;
-  if (INT_NAMES.has(n) || FLOAT_NAMES.has(n)) return {w: n, concrete: true};
-  if (n === "int") return {w: "i64", concrete: false};
-  if (n === "float") return {w: "f64", concrete: false};
-  return null;
-}
 
 // Unifier: ALL mutable unification state in one object — the type-variable
 // union-find, the substitution map `binds`, and the effect-row union-find.

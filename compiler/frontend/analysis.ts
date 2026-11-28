@@ -34,6 +34,12 @@ import {BUILTINS, OPERATOR_OPS} from "../builtin_table.ts";
 // consumers.
 export {BUILTINS, EFFECT_OPS, NATIVE_BUILTINS, OPERATOR_OPS} from "../builtin_table.ts";
 
+// The set of bindable builtin names (the no-shadowing check in types.ts,
+// the direct-call specialization check in cps.ts). One derivation for both
+// consumers.
+export const BUILTIN_NAMES: ReadonlySet<string> =
+  new Set(BUILTINS.map(b => b.name));
+
 // Whether any subtree of the program contains a perform node (any op, even
 // inside a handler's body or a case body — handlers don't prove
 // non-performance). The wasm backend decides the ef_perform import's

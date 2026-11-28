@@ -59,6 +59,22 @@ export const INT_NAMES = new Set<NumName>(["u8", "i32", "i64", "u32", "u64"]);
 export const FLOAT_NAMES = new Set<NumName>(["f32", "f64"]);
 export const NUMERIC_NAMES = new Set<NumName>([...INT_NAMES, ...FLOAT_NAMES, "int", "float"]);
 
+// The numeric width of a resolved type: concrete widths as-is, untyped
+// int/float num types lowered to their defaults (int → i64, float → f64 —
+// literal defaulting, not width conversion). This is THE backend lowering
+// point: stamps.ts and the wasm devirtualizer read widths only through it,
+// so untyped num types surviving the checker never leak into codegen;
+// type_display.ts renders num types through it too. null for non-numeric
+// types.
+export function widthOf(t: Type): {w: NumName, concrete: boolean} | null {
+  if (t.tag !== "prim") return null;
+  const n = t.name as NumName;
+  if (INT_NAMES.has(n) || FLOAT_NAMES.has(n)) return {w: n, concrete: true};
+  if (n === "int") return {w: "i64", concrete: false};
+  if (n === "float") return {w: "f64", concrete: false};
+  return null;
+}
+
 // The declared signature of an effect (`Op :: effect(args): ret`): the
 // parameter types the `Op!(...)` perform passes, the type the perform
 // evaluates to (what `resume` injects), and optional display-only param

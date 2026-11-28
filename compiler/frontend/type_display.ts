@@ -9,7 +9,7 @@
 // here without a runtime cycle — the runtime edge runs unify →
 // type_display → lexer.
 import {ParseError, type Loc} from "./lexer.ts";
-import type {Effs, Type} from "../prims.ts";
+import {widthOf, type Effs, type Type} from "../prims.ts";
 
 // 1-based source position of the innermost expression being checked when
 // the error was thrown (set by infer's wrapper; undefined for whole-program
@@ -43,7 +43,12 @@ export function showT(t: Type, pnames?: (string | null)[], varNames?: Map<number
   };
   const go = (t: Type, pns?: (string | null)[]): string => {
     switch (t.tag) {
-      case "prim": return t.name === "int" ? "i64" : t.name === "float" ? "f64" : t.name;
+      case "prim": {
+        // Untyped num consts render at their lowered width (int → i64,
+        // float → f64) — the same lowering every backend stamp site uses.
+        const w = widthOf(t);
+        return w !== null ? w.w : t.name;
+      }
       case "arr": return "[" + go(t.elem) + "]";
       case "tup":
         return "[" + t.fields.map(f =>
