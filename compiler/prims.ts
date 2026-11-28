@@ -20,7 +20,7 @@ export type TupT = { tag: "tup", fields: TupField[] };
 // call to a callee whose row is still unresolved propagates that variable
 // into the ambient row, so polymorphic callers stay effect-tracked), with a
 // wholly-unbound row standing for row polymorphism. Effect variables unify
-// by union-find (see unify.ts); two concrete rows check by subset — the
+// by union-find (see frontend/unify.ts); two concrete rows check by subset — the
 // second row (the value's) must be covered by the first row (the context's).
 // This lets higher-order builtins be effect-polymorphic:
 // `map : ((a) -> b ! e, [a]) -> [b] ! e` for a fresh `e`.
@@ -125,7 +125,7 @@ export function tFun(params: Type[], ret: Type, effs: Effs, marks?: {contCall?: 
 }
 // A concrete effect row: performed op names (`ops`) plus possibly-unbound
 // effect variables (`vars` — an unannotated HOF parameter's unknown effects
-// riding along; see unify.ts's Effs). Here like tFun, so builtin_table.ts and
+// riding along; see frontend/unify.ts's Effs). Here like tFun, so builtin_table.ts and
 // parser.ts build rows with no runtime dependency on the checker.
 export function rowOf(ops?: Iterable<string>, vars?: Iterable<EffVar>): Effs {
   return {ops: new Set(ops), vars: new Set(vars)};

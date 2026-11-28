@@ -2054,7 +2054,7 @@ function emitCaseBody(em: Emit, f: Fn, body: CTerm, base: TScope, esc: Set<strin
     // hframe} — the funcref is the plan's per-handle ret-resume record (the
     // plan's counter indexes into the ret-resume block, not the raw table).
     // The trailing slot keeps the Return completion from clobbering the op
-    // resume binder at npMax (see planHandle's hframe layout).
+    // resume binder at npMax (see wasm_pipeline.ts's hframe layout).
     const clo = anyref(f);
     const bb = f.body;
     bb.i32Const(em.ix.retResFns[retResumeIdx].idx);

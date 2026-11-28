@@ -156,7 +156,7 @@ export function compile(pre: Prepared): Uint8Array<ArrayBuffer> {
 // ef_perform calls. The table is built by the same discovery pass that emits
 // the code, so the wasm module and the host agree on op numbering.
 // `interp` feeds only the static unhandled-op gate (the runner's effect
-// interpretation — see pipeline.ts's rejectUnhandled); codegen is
+// interpretation — see compiler/frontend/pipeline.ts's rejectUnhandled); codegen is
 // interp-independent.
 // Parse → check → CPS → binaryen function bodies: everything both emissions
 // share, so the WAT text the playground shows is built by the same pipeline

@@ -2,7 +2,7 @@
 // bundled for the browser) and the monaco editor worker. node-only corners of
 // the compiler (node:fs, `bun`) are replaced with inert stubs — their functions
 // are reachable only through unhandled-effect default paths the playground
-// preempts (see index.html's inline process shim + src/bridge.ts).
+// preempts (see ../index.html's inline process shim + ../src/bridge.ts).
 import {copyFileSync, mkdirSync} from "node:fs";
 import {readFile} from "node:fs/promises";
 import {join} from "node:path";

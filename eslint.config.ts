@@ -4,6 +4,7 @@ import tseslint from "typescript-eslint";
 import stylistic from "@stylistic/eslint-plugin";
 import importPlugin from "eslint-plugin-import";
 import personal, {mdParser} from "@rprtr258/eslint-rules";
+import md from "@rprtr258/eslint-rules/markdown";
 
 export default defineConfig([
   {
@@ -94,9 +95,10 @@ export default defineConfig([
   },
   {
     files: ["**/*.md"],
-    ignores: ["plans/**"],
     plugins: {"@rprtr258": personal},
     languageOptions: {parser: mdParser},
     rules: {"@rprtr258/comment-hygiene": ["error", {prose: true}]},
   },
+  // Ready-made config from the package README: parser + all md/* rules.
+  ...md,
 ]);

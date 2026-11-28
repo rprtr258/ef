@@ -400,7 +400,7 @@ function inferNode(
           ps.push(p.typ);
         }
         // Params bind mutable: `n = n / 2` on a parameter rebinds it locally
-        // (pre-existing behavior under assignment-to-nearest-binding).
+        // (the assignment-to-nearest-binding rule).
         n.muts.add(p.name);
       }
       const innerEffs = rowOf();
@@ -749,7 +749,7 @@ function inferNode(
         // The callee's effect row is unified with each callback argument's
         // effect row via the param unification above (polymorphic builtins
         // share one effect variable between the callback and the result).
-        // Whatever the callee's row resolves to now is what the call performs:
+        // Whatever the callee's row resolves to is what the call performs:
         // concrete ops flow into the ambient row, and a still-unbound row
         // variable rides along as a member, so a polymorphic caller (an
         // unannotated HOF parameter) stays effect-tracked — when its parameter

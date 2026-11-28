@@ -86,7 +86,7 @@ ef-wasm is ~21× slower than OCaml on geometric mean (~16× subtracting the host
 startup); the gap is smallest on multi-resume benchmarks (triples 10×,
 generator 17×) and largest on per-iteration overhead (fibonacci ~51×,
 parsing_dollars ~44×), while product_early — startup-dominated in earlier
-rounds — now sits at 2× OCaml. Effekt/mlton — which inlines handlers into
+rounds — sits at 2× OCaml. Effekt/mlton — which inlines handlers into
 tight loops via whole-program optimization — is in a league of its own here.
 
 ## Documentation

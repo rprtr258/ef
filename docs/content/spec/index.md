@@ -20,7 +20,7 @@ CLI usage lives in [CLI & REPL](cli.md); linting in [Linter](lint.md).
   `3.14`). A literal containing a `.` is an untyped float; otherwise an
   untyped int. Untyped literals take on whatever numeric context demands —
   the typechecker resolves each literal to one concrete width by end of
-  check, defaulting to `f64` / `i64` (see §3.1). Unary minus is parsed as the unary
+  check, defaulting to `f64` / `i64` (§3.1). Unary minus is parsed as the unary
   `-` operator in `parseUnary`.
 - **Identifiers** start with a letter or `_`, continue with letters/digits/`_`.
 - **Keywords:** `fn if else while handle case true false unit effect`.
@@ -41,7 +41,7 @@ item     ::= effect-decl | type-alias | stmt
 effect-decl ::= name "::" "effect" params ":" type ";"
 type-alias ::= name "::" type ";"
              | name "::" "fn" "(" ((name ":" "type" ("," name ":" "type")*) ","?)? ")"
-                 ":" "type" "{" type "}" ";"    -- see §3.1
+                 ":" "type" "{" type "}" ";"    -- §3.1
 type     ::= ...                               -- "type" is the type of types
 stmt     ::= decl | assign | expr (";" | blocky)
 ```
@@ -120,10 +120,10 @@ postfix  ::= primary ("(" args ")")* ("." name)*   -- call, then field access
 primary  ::= num | str | "true" | "false" | "unit"
            | name | "(" expr ")" | array | lambda | block
            | if | handle | as-expr
-as-expr  ::= "@as" "(" expr "," type ")"    # numeric cast, see §3.1
+as-expr  ::= "@as" "(" expr "," type ")"    # numeric cast, §3.1
 array    ::= "[" ((expr ("," expr)*) ","?)? "]"
 lambda   ::= "fn" params block
-block    ::= "{" stmt* "}"                 # an expression, see §2.2
+block    ::= "{" stmt* "}"                 # an expression, §2.2
 if       ::= "if" "(" expr ")" expr ("else" expr)?
 perform  ::= name "!" "(" args ")"        # `Op!(args)`
 handle   ::= "handle" block case+

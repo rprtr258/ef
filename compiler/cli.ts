@@ -3,7 +3,7 @@
 // embedded host runtime (same observable output as `ef run`); `ef runwasm
 // <file>.wasm` executes a prebuilt module instead — no compile, no
 // binaryen. The module carries its effect op table in an `ef_ops` custom
-// section (see wasm_run.ts), so a prebuilt binary is self-contained.
+// section (see backend/wasm/wasm_run.ts), so a prebuilt binary is self-contained.
 // `ef wasm <file> [out]` compiles the file to a binary .wasm module and
 // writes it to `out` (default: the input path with `.ef` replaced by
 // `.wasm`).
