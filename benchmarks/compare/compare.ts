@@ -26,20 +26,17 @@
 //     using ocaml's measured scaling factor between the two input levels.
 import {copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
+import {BENCHES, argvOf, isEffektSingleArg, type Bench} from "./benches.ts";
 
 const REPO = join(import.meta.dir, "../..");
 const EB = process.env["EFBENCH_HOME"] ?? "/tmp/efbench";
 const HF_VERSION = "1.19.0";
 const IMG = "effecthandlers/effect-handlers";
 
-const ALL_BENCHES = ["countdown", "fib_recursive", "product_early", "iterator",
-  "nqueens", "generator", "tree_explore", "triples",
-  "parsing_dollars", "resume_nontail", "handler_sieve"];
-
 let runs = 10;
 let mode: "full" | "quick" | "std" = "full";
 let docker = true;
-let benches: string[] = ALL_BENCHES;
+let benches: Bench[] = BENCHES;
 
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
@@ -49,7 +46,11 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--no-docker") docker = false;
   else if (a === "--bench") {
     benches = [];
-    for (i++; i < argv.length && !argv[i].startsWith("--"); i++) benches.push(argv[i]);
+    for (i++; i < argv.length && !argv[i].startsWith("--"); i++) {
+      const b = BENCHES.find((x) => x.name === argv[i]);
+      if (b === undefined) { console.error(`unknown bench: ${argv[i]}`); process.exit(2); }
+      benches.push(b);
+    }
     i--;
   } else if (a === "-h" || a === "--help") {
     console.log(readFileSync(import.meta.path, "utf8").match(/\/\/ Usage:[\s\S]*?(?=\nimport )/)![0]);
@@ -106,8 +107,6 @@ if (existsSync(effektDockerfile)) {
   }
 }
 
-const suiteName = (b: string) => (b === "fib_recursive" ? "fibonacci_recursive" : b);
-
 // ---------------------------------------------------------------- docker images + binaries
 const haveImg = (tag: string) => sh(["docker", "image", "inspect", tag], true) === 0;
 
@@ -123,16 +122,15 @@ if (docker) {
       sh(["docker", "build", "-t", `${IMG}:${sys}`, join(EH, "systems", sys)]);
     }
     for (const b of benches) {
-      const sb = suiteName(b);
-      if (sys === "effekt" && (sb === "generator" || sb === "handler_sieve")) continue;
-      const dst = join(EB, "bin", `${sys}-${sb}`);
+      if (sys === "effekt" && !b.hasEffekt) continue;
+      const dst = join(EB, "bin", `${sys}-${b.suite}`);
       if (!existsSync(dst)) {
-        log(`building ${sys}/${sb}`);
+        log(`building ${sys}/${b.suite}`);
         if (sh(["docker", "run", "--rm", "-v", `${EH}:/source`, `${IMG}:${sys}`,
-                "make", "-C", `/source/benchmarks/${sys}/${sb}`, "build"]) !== 0) {
-          die(`${sys}/${sb} build failed`);
+                "make", "-C", `/source/benchmarks/${sys}/${b.suite}`, "build"]) !== 0) {
+          die(`${sys}/${b.suite} build failed`);
         }
-        copyFileSync(join(EH, "benchmarks", sys, sb, "main"), dst);
+        copyFileSync(join(EH, "benchmarks", sys, b.suite, "main"), dst);
       }
     }
   }
@@ -140,33 +138,15 @@ if (docker) {
 
 // ---------------------------------------------------------------- ef sources + wasm
 // ef benchmark files read their input from args() (program args) with the
-// suite's large input as the hardcoded default. W_IN/I_IN pass the level's
-// input as program args: wasm inputs (ef-wasm rows) and interp inputs
+// suite's large input as the hardcoded default. The table's input levels
+// pass as program args: wasm inputs (ef-wasm rows) and interp inputs
 // (ef-int rows).
-const W_IN: Record<string, string> = {
-  countdown: "10000000", fib_recursive: "36", product_early: "20000",
-  iterator: "8000000", nqueens: "10", generator: "23", tree_explore: "12",
-  triples: "300 300", parsing_dollars: "5000", resume_nontail: "2000",
-  handler_sieve: "20000",
-};
-const I_IN: Record<string, string> = {
-  countdown: "1000000", fib_recursive: "24", product_early: "1000",
-  iterator: "1000000", nqueens: "8", generator: "17", tree_explore: "10",
-  triples: "150 150", parsing_dollars: "1000", resume_nontail: "400",
-  handler_sieve: "5000",
-};
-const STD_IN: Record<string, string> = {
-  countdown: "200000000", fib_recursive: "42", product_early: "100000",
-  iterator: "40000000", nqueens: "12", generator: "25", tree_explore: "16",
-  triples: "300 300", parsing_dollars: "20000", resume_nontail: "20000",
-  handler_sieve: "60000",
-};
 
 log("precompiling ef wasm modules (ef wasm: self-contained binaries)");
 for (const b of benches) {
   if (sh(["bun", join(REPO, "compiler/cli.ts"), "wasm",
-          join(REPO, "benchmarks", `${b}.ef`), join(EB, "pre", `${b}.wasm`)]) !== 0) {
-    die(`precompile failed: ${b}`);
+          join(REPO, "benchmarks", `${b.name}.ef`), join(EB, "pre", `${b.name}.wasm`)]) !== 0) {
+    die(`precompile failed: ${b.name}`);
   }
 }
 
@@ -174,12 +154,12 @@ for (const b of benches) {
 // (skipped under --no-docker). Mismatch aborts the run.
 if (docker) {
   for (const b of benches) {
-    const oc = shOut([join(EB, "bin", `ocaml-${suiteName(b)}`), ...W_IN[b].split(" ")]);
+    const oc = shOut([join(EB, "bin", `ocaml-${b.suite}`), ...argvOf(b, "wasm")]);
     // ef runwasm on the prebuilt module: compiles nothing (binaryen never
     // loads), so the cross-check exercises only the runtime host.
-    const ef = shOut(["bun", join(REPO, "compiler/cli.ts"), "runwasm", join(EB, "pre", `${b}.wasm`),
-      ...W_IN[b].split(" ")]);
-    if (oc !== ef) die(`output mismatch on ${b}: ocaml='${oc}' ef='${ef}'`);
+    const ef = shOut(["bun", join(REPO, "compiler/cli.ts"), "runwasm", join(EB, "pre", `${b.name}.wasm`),
+      ...argvOf(b, "wasm")]);
+    if (oc !== ef) die(`output mismatch on ${b.name}: ocaml='${oc}' ef='${ef}'`);
   }
   log("output cross-check vs ocaml: all match");
 }
@@ -197,26 +177,24 @@ function hb(csv: string, cmds: string[], unlimitedStack = false): boolean {
 
 if (mode !== "std") {
   for (const b of benches) {
-    const sb = suiteName(b);
-    const w = W_IN[b];
-    // effekt triples takes a single argument; effekt lacks generator/handler_sieve
-    const effW = b === "triples" ? "300" : w;
-    const hasEffekt = !(b === "generator" || b === "handler_sieve");
+    const w = argvOf(b, "wasm");
+    // effekt triples takes a single argument
+    const effW = isEffektSingleArg(b) ? [w[0]] : w;
     const cmds: string[] = [];
     if (docker) {
-      cmds.push(`${join(EB, "bin", `ocaml-${sb}`)} ${w}`,
-                `${join(EB, "bin", `koka-${sb}`)} ${w}`);
-      if (hasEffekt) cmds.push(`${join(EB, "bin", `effekt-${sb}`)} ${effW}`);
+      cmds.push(`${join(EB, "bin", `ocaml-${b.suite}`)} ${b.wasmIn}`,
+                `${join(EB, "bin", `koka-${b.suite}`)} ${b.wasmIn}`);
+      if (b.hasEffekt) cmds.push(`${join(EB, "bin", `effekt-${b.suite}`)} ${effW.join(" ")}`);
     }
     // The level's input is passed as program args to the repo file.
-    cmds.push(`bun ${join(REPO, "compiler/cli.ts")} runwasm ${join(EB, "pre", `${b}.wasm`)} ${w}`,
-      `bun ${join(REPO, "compiler/cli.ts")} run ${join(REPO, "benchmarks", `${b}.ef`)} ${I_IN[b]}`);
-    log(`bench ${b} (wasm input: ${w})`);
-    if (!hb(join(EB, "results", `${sb}.csv`), cmds)) {
-      log(`WARN: ${b} partially failed (see results/${b}.csv rows)`);
+    cmds.push(`bun ${join(REPO, "compiler/cli.ts")} runwasm ${join(EB, "pre", `${b.name}.wasm`)} ${b.wasmIn}`,
+      `bun ${join(REPO, "compiler/cli.ts")} run ${join(REPO, "benchmarks", `${b.name}.ef`)} ${b.interpIn}`);
+    log(`bench ${b.name} (wasm input: ${b.wasmIn})`);
+    if (!hb(join(EB, "results", `${b.suite}.csv`), cmds)) {
+      log(`WARN: ${b.name} partially failed (see results/${b.name}.csv rows)`);
     }
     if (docker) { // ocaml at the interp input, for rescaling ef-int
-      hb(join(EB, "results", `interp-${sb}.csv`), [`${join(EB, "bin", `ocaml-${sb}`)} ${I_IN[b]}`]);
+      hb(join(EB, "results", `interp-${b.suite}.csv`), [`${join(EB, "bin", `ocaml-${b.suite}`)} ${b.interpIn}`]);
     }
   }
 }
@@ -225,16 +203,14 @@ if (mode !== "quick") {
   if (!docker) {
     log("skipping Table A (--no-docker)");
   } else for (const b of benches) {
-    const sb = suiteName(b);
-    const s = STD_IN[b];
-    const effS = b === "triples" ? "300" : s;
-    log(`bench ${b} (suite input: ${s})`);
-    if (!hb(join(EB, "results", `std-${sb}.csv`),
-            [`${join(EB, "bin", `ocaml-${sb}`)} ${s}`,
-             `${join(EB, "bin", `koka-${sb}`)} ${s}`,
-             ...(b === "generator" || b === "handler_sieve" ? [] :
-                 [`${join(EB, "bin", `effekt-${sb}`)} ${effS}`])], true)) {
-      log(`WARN: std-${b} partially failed`);
+    const s = argvOf(b, "std");
+    const effS = isEffektSingleArg(b) ? [s[0]] : s;
+    log(`bench ${b.name} (suite input: ${b.stdIn})`);
+    if (!hb(join(EB, "results", `std-${b.suite}.csv`),
+            [`${join(EB, "bin", `ocaml-${b.suite}`)} ${b.stdIn}`,
+             `${join(EB, "bin", `koka-${b.suite}`)} ${b.stdIn}`,
+             ...(b.hasEffekt ? [`effekt-${b.suite} ${effS.join(" ")}`] : [])], true)) {
+      log(`WARN: std-${b.name} partially failed`);
     }
   }
 }

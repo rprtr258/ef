@@ -38,6 +38,7 @@ import {run} from "./interpreter/eval.ts";
 import {runWasm} from "./wasm/wasm_host.ts";
 import {num} from "../env.ts";
 import {showTrace, type RunTrace} from "../trace.ts";
+import {BENCH_ARGS} from "./bench_inputs.ts";
 
 const compilerDir = join(import.meta.dir, ".."); // compiler/ — cli.ts and examples/ are relative to it
 const examplesDir = join(compilerDir, "..", "examples");
@@ -554,7 +555,9 @@ const EXAMPLES: Row[] = [
 // everything else. They read their input from args() with the suite's
 // large input as the no-arg default — compare.ts's job, far too slow for
 // a test suite — so the rows pass small parity inputs (loop.ef's default
-// keeps its bench-sized iteration count; only this row shrinks it).
+// keeps its bench-sized iteration count; only this row shrinks it). The
+// args must equal bench_inputs.ts's BENCH_ARGS — time_benchmarks.ts times
+// through that table (asserted below).
 const BENCHMARKS: Row[] = [
   {file: "boy.ef", label: "Knuth's man-or-boy through closures with mutable capture",
     want: "-138\n"},
@@ -651,6 +654,17 @@ for (const {name, dir, rows} of TABLES) {
       const files = readdirSync(dir).filter(f => f.endsWith(".ef"));
       expect(files.sort()).toEqual([...new Set(rows.map(r => r.file))].sort());
     });
+    if (name.startsWith("benchmarks")) {
+      test(`${name}: row args equal bench_inputs.ts's BENCH_ARGS`, () => {
+        // time_benchmarks.ts times every benchmarks/*.ef through BENCH_ARGS;
+        // a row whose args drift from the table would time a different
+        // workload than the suite parity-checks.
+        const drift = rows
+          .filter(r => JSON.stringify(r.args ?? []) !== JSON.stringify(BENCH_ARGS[r.file] ?? []))
+          .map(r => `${r.file}: rows=${JSON.stringify(r.args ?? [])} bench_inputs=${JSON.stringify(BENCH_ARGS[r.file] ?? [])}`);
+        expect(drift).toEqual([]);
+      });
+    }
   });
 }
 

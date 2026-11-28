@@ -10,33 +10,27 @@
 // assumed).
 import {existsSync, readdirSync, readFileSync} from "node:fs";
 import {join} from "node:path";
+import {BENCHES} from "./benches.ts";
 
 type Rows = Record<string, number | undefined>;
 
 // command-substring → system name; FIRST match wins, so ef-wasm's patterns
 // precede ef-int's. ef-int's pattern carries a trailing space so it cannot
-// match `cli.ts runwasm`, a wasm invocation. The run_precompiled.ts /
-// precompile.ts run patterns match only historical CSVs (the baseline
-// directory predates the ops embedding; those tools are gone).
+// match `cli.ts runwasm`, a wasm invocation.
 const PREFIXES: [string, string[]][] = [
   ["ocaml", ["bin/ocaml-"]],
   ["koka", ["bin/koka-"]],
   ["effekt", ["bin/effekt-", "benchmarks/effekt/"]],
-  ["ef-wasm", ["run_precompiled.ts", "precompile.ts run", "cli.ts runwasm"]],
+  ["ef-wasm", ["cli.ts runwasm"]],
   ["ef-int", ["cli.ts run "]],
 ];
 const SYSTEMS = ["ocaml", "koka", "effekt", "ef-wasm", "ef-int"];
 const STD_SYSTEMS = ["ocaml", "koka", "effekt"];
 
-const BENCHES = ["countdown", "fibonacci_recursive", "product_early", "iterator",
-  "nqueens", "generator", "tree_explore", "triples",
-  "parsing_dollars", "resume_nontail", "handler_sieve"];
-const STD_IN: Record<string, string> = {
-  countdown: "200M", fibonacci_recursive: "42", product_early: "100000",
-  iterator: "40000000", nqueens: "12", generator: "25",
-  tree_explore: "16", triples: "300 300", parsing_dollars: "20000",
-  resume_nontail: "20000", handler_sieve: "60000",
-};
+// One table (benches.ts) feeds both runners: the suite file names and the
+// Table A standard inputs come from there.
+const STD_IN: Record<string, string> = Object.fromEntries(BENCHES.map(b => [b.suite, b.stdIn]));
+const BENCH_FILES = BENCHES.map(b => b.suite);
 
 function load(path: string): Rows {
   const rows: Rows = {};
@@ -75,7 +69,7 @@ export function report(RES: string): void {
 
   console.log("benchmark".padEnd(22) + SYSTEMS.map(s => s.padStart(11)).join("") +
     "   (mean seconds; ef-int at its own smaller input)");
-  for (const b of BENCHES) {
+  for (const b of BENCH_FILES) {
     const path = join(RES, `${b}.csv`);
     if (!existsSync(path)) continue;
     const rows = load(path);
@@ -98,7 +92,7 @@ export function report(RES: string): void {
   console.log("\nSuite-standard inputs (compiled systems only), mean seconds:");
   console.log("benchmark".padEnd(22) + "input".padStart(12) +
     STD_SYSTEMS.map(s => s.padStart(10)).join(""));
-  for (const b of BENCHES) {
+  for (const b of BENCH_FILES) {
     const path = join(RES, `std-${b}.csv`);
     if (!existsSync(path)) continue;
     const rows = load(path);
