@@ -19,9 +19,9 @@ import {readFileSync, writeFileSync} from "fs";
 import {styleText} from "util";
 import {run} from "./backend/interpreter/eval.ts";
 import {prepare, requireUnitEntry} from "./frontend/pipeline.ts";
-import {showErr, showT} from "./frontend/type_display.ts";
+import {showEffNames, showErr, showT} from "./frontend/type_display.ts";
 import {Type, envLookupResolved} from "./frontend/unify.ts";
-import lint from "./frontend/lint/index.ts";
+import lint, {lintMessage} from "./frontend/lint/index.ts";
 import {repl} from "./repl.ts";
 import {startLsp} from "./lsp.ts";
 import {ExprID} from "./frontend/parser.ts";
@@ -121,7 +121,7 @@ async function main(cmd: string, args: string[]) {
     // row rendered in showT's `! { ... }` style. `_` is the placeholder
     // label — a name no top-level let can shadow it with, so the line can't
     // be mistaken for a symbol binding.
-    const row = effs.size > 0 ? " ! { " + [...effs].join(", ") + " }" : "";
+    const row = effs.size > 0 ? " ! { " + showEffNames(effs) + " }" : "";
     lines.push(styleText("gray", "_") + " : " + showT(result) + row);
     console.log(lines.join("\n"));
     return;
@@ -138,9 +138,7 @@ async function main(cmd: string, args: string[]) {
     }
     for (const i of issues) {
       const loc = i.pos !== undefined ? `${args[0]}:${i.pos.line}:${i.pos.col}: ` : "";
-      const msg = i.rule === "unused-arg"
-        ? `${i.who} has unused argument ${styleText("red", i.argname)}`
-        : `${i.who} is inferred as ${styleText("red", i.ty)} (contains \`any\`); add an explicit annotation to silence`;
+      const msg = lintMessage(i, (s) => styleText("red", s));
       console.log(`${loc}${styleText("yellow", i.rule)}: ${msg}`);
     }
     process.exit(1);

@@ -32,6 +32,16 @@ export function lintProgram(prog: Program, checked: Checked | undefined): LintIs
     [...pass(prog, checked)].map((issue) => ({rule, ...issue}) as LintIssue));
 }
 
+// The canonical one-line message for an issue — the wording every frontend
+// shows (cli's colored report, the LSP's diagnostics, the playground's
+// problems panel). `red` styles the offending fragment; the CLI passes its
+// styleText red, the other frontends the identity.
+export function lintMessage(i: LintIssue, red: (s: string) => string = (s) => s): string {
+  return i.rule === "unused-arg"
+    ? `${i.who} has unused argument ${red(i.argname)}`
+    : `${i.who} is inferred as ${red(i.ty)} (contains \`any\`); add an explicit annotation to silence`;
+}
+
 export default function(src: string): LintIssue[] {
   const prog = parseProgram(src);
   let checked: Checked | undefined;

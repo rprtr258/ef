@@ -11,7 +11,7 @@ import {showEffRow, showT} from "compiler/frontend/type_display.ts";
 import {envLookupResolved, type Effs, type Type} from "compiler/frontend/unify.ts";
 import {rowOf} from "compiler/prims.ts";
 import type {Checked, EffectSig} from "compiler/frontend/types.ts";
-import lint from "compiler/frontend/lint/index.ts";
+import lint, {lintMessage} from "compiler/frontend/lint/index.ts";
 import {exec, newCtx} from "compiler/backend/interpreter/eval.ts";
 import {prepare, prepareStaged, type EffectInterp} from "compiler/frontend/pipeline.ts";
 import {num, show, type Cont, type Outcome, type Value} from "compiler/env.ts";
@@ -75,9 +75,7 @@ export function problems(src: string): Problem[] {
     return [{stage: staged.stage, msg: errText(staged.error), line: null}];
   return lint(src).map((i) => ({
     stage: "lint" as const,
-    msg: i.rule === "unused-arg"
-      ? `${i.who}: unused argument ${i.argname}`
-      : `${i.who}: inferred as ${i.ty} (contains \`any\`)`,
+    msg: lintMessage(i),
     line: i.pos?.line ?? null,
   }));
 }
