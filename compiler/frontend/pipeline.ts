@@ -108,10 +108,9 @@ export function rejectUnhandled(checked: Checked, interp?: EffectInterp): void {
 
 // requireUnitEntry: the entrypoint gate — a program run as an entrypoint
 // (the interpreter's one-shot run, and the wasm backend's compile) must end
-// in a bare expression whose type is unit; the playground applies the same
-// rule via bridge.ts's isEntryFile before enabling its run/build actions.
-// runLine (REPL) and exec stay ungated: echoing per-line values is the
-// REPL's protocol, not an entrypoint's.
+// in a bare expression whose type is unit. runLine (REPL) and exec stay
+// ungated: echoing per-line values is the REPL's protocol, not an
+// entrypoint's.
 export function requireUnitEntry(prog: Program, checked: Checked): void {
   const last = prog.items[prog.items.length - 1];
   if (prog.items.length > 0 && "e" in last && prog.nodes[last.e].t !== "let") {
@@ -120,4 +119,16 @@ export function requireUnitEntry(prog: Program, checked: Checked): void {
     throw new Error(`entrypoint must return unit — last expression has type ${showT(t)}`);
   }
   throw new Error("entrypoint must return unit — program must end in an expression");
+}
+
+// isUnitEntry: the gate's boolean form — the playground enables its
+// run/build actions on files that would pass requireUnitEntry. A file with
+// a parse or check error simply isn't an entry — never throws.
+export function isUnitEntry(prog: Program, checked: Checked): boolean {
+  const last = prog.items[prog.items.length - 1];
+  if (prog.items.length === 0 || !("e" in last)) return false;
+  if (prog.nodes[last.e].t === "let") return false;
+  // lastType is the checker-resolved type of the last top-level expression.
+  const t = checked.lastType;
+  return t.tag === "prim" && t.name === "unit";
 }

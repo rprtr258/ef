@@ -2,7 +2,7 @@
 // bundled for the browser) and the monaco editor worker. node-only corners of
 // the compiler (node:fs, `bun`) are replaced with inert stubs — their functions
 // are reachable only through unhandled-effect default paths the playground
-// preempts (see src/shim.ts + src/bridge.ts).
+// preempts (see index.html's inline process shim + src/bridge.ts).
 import {copyFileSync, mkdirSync} from "node:fs";
 import {readFile} from "node:fs/promises";
 import {join} from "node:path";
@@ -63,6 +63,11 @@ copyFileSync(here("../studio.css"), join(dist, "studio.css"));
 // overlapping the shell). Shared-chunk css (chunk-*) duplicates the entry css
 // and loads with its lazy chunk, so only entry-level css is checked.
 const html = await readFile(join(dist, "index.html"), "utf8");
+// The process shim is the html's inline classic script (the only copy —
+// module chunks always evaluate after it); the bundle is unusable without
+// it, so the build enforces its presence.
+if (!html.includes("globalThis.process"))
+  throw new Error("dist/index.html lost the inline process shim");
 for (const f of await Array.fromAsync(new Bun.Glob("*.css").scan({cwd: dist})))
   if (!f.startsWith("chunk-") && !html.includes(f))
     console.warn(`WARNING: ${f} emitted but not referenced by index.html`);
