@@ -1,0 +1,3 @@
+# Negative float -> u64 wraps mod 2^64 (the interpreter's normWidth; the
+# wasm backend carries the two's-complement i64 bits into the $U64 box).
+Println!(@as(-5.0, u64))

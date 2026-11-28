@@ -866,3 +866,15 @@ Println(4) -> unit
 Println("eq") -> unit
 Println("ne") -> unit"
 `;
+
+exports[`fixtures (testdata/*.ef) as-float-trunc-u32.ef 1`] = `"Println(300) -> unit"`;
+
+exports[`fixtures (testdata/*.ef) as-float-big-to-i64.ef 1`] = `"Println(4294967297) -> unit"`;
+
+exports[`fixtures (testdata/*.ef) as-float-neg-to-u64.ef 1`] = `"Println(18446744073709551611) -> unit"`;
+
+exports[`fixtures (testdata/*.ef) as-float-wrap-u32.ef 1`] = `"Println(1) -> unit"`;
+
+exports[`fixtures (testdata/*.ef) as-float-trunc-u8.ef 1`] = `"Println(44) -> unit"`;
+
+exports[`fixtures (testdata/*.ef) as-float-trunc-i32-neg.ef 1`] = `"Println(-7) -> unit"`;

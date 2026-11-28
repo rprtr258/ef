@@ -1,0 +1,2 @@
+# float -> u32 truncates toward zero.
+Println!(@as(300.5, u32))

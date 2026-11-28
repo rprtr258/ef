@@ -1,0 +1,3 @@
+# float -> u32 wraps mod 2^32 (trunc at i64, then i32.wrap; the $U32 box
+# unmasks unsigned).
+Println!(@as(4294967297.0, u32))

@@ -244,7 +244,9 @@ tup-field ::= (name ":")? type               -- named (`x: f64`) or unnamed
   - **@as(expr, T)** is the one explicit conversion between widths (and from
     `bool`): float → int truncates toward zero, bool → numeric gives `0/1`,
     every other conversion preserves the value. `@as` targets must be one of
-    the seven widths.
+    the seven widths. Float → int conversions agree across the backends for
+    every input magnitude below 2^63; beyond it the interpreter wraps mod
+    2^64 while the wasm backend traps on the out-of-range conversion.
   - **Runtime semantics (width-exact in both backends)**: `f32` values round
     to f32 precision after every producing step
     (`0.1f32 + 0.2f32 == 0.30000001192092896`); integer widths **wrap around**

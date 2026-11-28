@@ -262,20 +262,22 @@ function pushStampedVar(wk: Walk, a: CAtom & {t: "var"}): void {
 
 // Convert the raw f64 on the stack to the raw value at `wkn`'s plane
 // (truncating toward zero for int targets, like the interpreter's toBig).
+// Same 64-bit-then-wrap shape as emitAsPrim's as-prim: trunc at i64, wrap
+// per width — exact for every f64 integral value the checker stamps here.
 function adaptRaw(f: Fn, wkn: string): void {
   const b = f.body;
   if (wkn === "f64") return;
   if (wkn === "f32") b.num(w.F32_DEMOTE);
-  else if (wkn === "i32") b.num(w.TRUNC_F64);
-  else if (wkn === "u32") b.num(w.TRUNC_F64_U);
-  else if (wkn === "i64") b.num(w.I64_TRUNC_F64);
-  else if (wkn === "u8") {
-    b.num(w.TRUNC_F64_U);
+  else if (wkn === "i32" || wkn === "u32") {
+    b.num(w.I64_TRUNC_F64);
+    b.num(w.I32_WRAP_I64);
+  } else if (wkn === "u8") {
+    b.num(w.I64_TRUNC_F64);
+    b.num(w.I32_WRAP_I64);
     b.i32Const(255);
     b.num(w.AND);
   } else {
-    b.num(w.TRUNC_F64_U);
-    b.num(w.I64_EXTEND_I32_U);
+    b.num(w.I64_TRUNC_F64); // i64/u64: one bit pattern, the box shape decides signedness
   }
 }
 
@@ -482,53 +484,35 @@ function emitAsPrim(wk: Walk, p: CPrim & {t: "as"}): number {
   pushAtom(wk, p.arg);
   b.localSet(v);
   if (p.asKind === "trunc") {
-    // float -> int: trunc toward zero (out-of-range traps on the wasm side
-    // — a frozen divergence from the interpreter's wrap).
+    // float -> int: truncate toward zero at i64 width, then wrap to the
+    // target — the interpreter's Math.trunc + normWidth semantics (spec
+    // §3.1). i64.trunc_f64_s is exact for every f64 integral value below
+    // 2^63; beyond that the interpreter wraps mod 2^64 while wasm traps
+    // (pinned divergence, no cheap in-wasm wrap).
     b.localGet(v);
     b.readBoxPayload(0);
-    if (targetW === "u32") {
-      b.num(w.TRUNC_F64_U);
-      const t = i32(f);
-      b.localSet(t);
-      b.localGet(t);
-      b.structNew(8);
-    } else if (targetW === "u8") {
-      b.num(w.TRUNC_F64_U);
-      b.i32Const(255);
-      b.num(w.AND);
-      const t = i32(f);
-      b.localSet(t);
-      b.localGet(t);
-      b.structNew(8);
-    } else if (targetW === "i32") {
-      b.num(w.TRUNC_F64);
-      const t = i32(f);
-      b.localSet(t);
-      b.localGet(t);
-      b.structNew(7);
-    } else if (targetW === "u64") {
-      b.num(w.TRUNC_F64_U);
-      b.num(w.I64_EXTEND_I32_U);
-      const t = i64(f);
-      b.localSet(t);
-      b.localGet(t);
-      b.structNew(10);
-    } else if (targetW === "i64") {
-      b.num(w.TRUNC_F64);
-      b.num(w.I64_EXTEND_I32_S);
+    b.num(w.I64_TRUNC_F64);
+    if (targetW === "i64") {
       const t = i64(f);
       b.localSet(t);
       b.localGet(t);
       b.structNew(9);
-    } else if (targetW === "f32") {
-      b.num(w.CONV_F32_I32);
-      const t = f32(f);
+    } else if (targetW === "u64") {
+      // Same two's-complement i64 bits; the $U64 box unmasks them unsigned.
+      const t = i64(f);
       b.localSet(t);
       b.localGet(t);
-      b.structNew(11);
+      b.structNew(10);
     } else {
-      b.num(w.FTRUNC);
-      b.callFn(em.ix.fBox);
+      b.num(w.I32_WRAP_I64);
+      if (targetW === "u8") {
+        b.i32Const(255);
+        b.num(w.AND);
+      }
+      const t = i32(f);
+      b.localSet(t);
+      b.localGet(t);
+      b.structNew(targetW === "i32" ? 7 : 8);
     }
   } else if (p.asKind === "boolnum") {
     // bool -> 0/1 boxed at the TARGET width (the interpreter's
