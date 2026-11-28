@@ -18,6 +18,7 @@
 // computed from the IR shape itself, never from `direct` alone.
 
 import {BUILTINS, NATIVE_BUILTINS} from "../../frontend/analysis.ts";
+import {assertNever} from "../../assert.ts";
 import type {CAtom, CFn, CIr, CTerm} from "../../frontend/cps_ir.ts";
 import {widthOf, type Type} from "../../frontend/unify.ts";
 import {numSig} from "./wasm_tables.ts";
@@ -91,8 +92,10 @@ export function analyzeDevirt(ir: CIr): Devirt {
         collectAssigns(t.a);
         collectAssigns(t.b);
         break;
+      case "call": case "perform": case "jump": case "dret": case "halt":
+        break; // atoms only, no bindings
       default:
-        break; // call/perform/halt/dret/jump carry no sub-terms to walk
+        assertNever(t);
     }
   };
   collectAssigns(ir.term);
@@ -252,8 +255,10 @@ export function analyzeDevirt(ir: CIr): Devirt {
           visit(t.a);
           visit(t.b);
           break;
+        case "jump": case "halt": case "dret":
+          break; // atoms only
         default:
-          break; // jump/halt/dret carry atoms only
+          assertNever(t);
       }
     };
     visit(body);
@@ -332,6 +337,8 @@ function entrySafeBody(fn: CFn, esc: Set<string>, sites: Map<CTerm, SiteInfo>): 
         break;
       case "jump": case "halt": case "dret":
         break;
+      default:
+        assertNever(t);
     }
   };
   scan(fn.body);
