@@ -31,7 +31,8 @@ Hindley-Milner-flavoured type system with effect tracking.
   unhandled-op gate; consumed by both backends and the frontends), `frontend/cps.ts` (CPS
   converter: checked AST → the shared CPS IR)), `frontend/cps_ir.ts` (the CPS IR node
   set, the reserved `RET` name, and the multi-shot ANF/freeze discipline
-  comments; leaf module),
+  comments; leaf module), `frontend/cps_walk.ts` (the shared IR walks —
+  rewriteChildren/freeVars/mapPrimAtoms; leaf over cps_ir.ts),
   `frontend/cps_inline.ts` (cross-function inlining over the CPS IR —
   provenance, the splice rewrite, and CFn pruning; run by cps_opt.ts),
   `frontend/cps_opt.ts` (optimization passes applied as the final stage of CPS
@@ -190,6 +191,9 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
    here, so the inliner splices bodies around it without importing the
    converter. `$`-prefixed converter
    names can never collide with source identifiers.
+   The shared IR walks — `rewriteChildren`, `freeVars`, `mapPrimAtoms` —
+   live in `frontend/cps_walk.ts` (a leaf over cps_ir.ts consumed by
+   cps.ts, cps_opt.ts, and cps_inline.ts).
 8. **`frontend/cps.ts`** — CPS conversion (checked AST → `frontend/cps_ir.ts` term): the one
    conversion both backends consume, so effect/resume/multi-shot semantics
    live in one place, not per backend. ANF-style: every compound value

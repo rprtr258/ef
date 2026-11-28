@@ -75,30 +75,13 @@
 
 import {assertNever} from "../assert.ts";
 import {RET} from "./cps_ir.ts";
+import {freeVars, rewriteChildren} from "./cps_walk.ts";
 import type {CAtom, CFn, CIr, CPrim, CTerm} from "./cps_ir.ts";
 
 // Body-node budget for the small-body rule; ancestry cap for recursive
 // callees (each generation's sites carry depth + 1).
 const SMALL_BODY = 16;
 const MAX_DEPTH = 1;
-
-// Child replacement walk over the CPS IR (the same traversal cps_opt.ts's
-// passes share; kept local to keep cps_ir.ts a types-only leaf).
-function rewriteChildren(t: CTerm, rw: (c: CTerm) => CTerm): void {
-  switch (t.t) {
-    case "letk": t.body = rw(t.body); t.rest = rw(t.rest); return;
-    case "let": case "bind": case "mkfn": case "dlet": case "assign": case "scope":
-      t.rest = rw(t.rest); return;
-    case "dcall": t.rest = rw(t.rest); return;
-    case "if": t.a = rw(t.a); t.b = rw(t.b); return;
-    case "handle":
-      t.body = rw(t.body);
-      for (const c of t.cases) c.body = rw(c.body);
-      return;
-    case "call": case "perform": case "jump": case "halt": case "dret": return;
-    default: assertNever(t);
-  }
-}
 
 // name → the fun whose closure value the name provably holds, or undefined
 // when the name is bound to something unprovable (assigned names, params,
@@ -314,90 +297,6 @@ function refreshCapts(ir: CIr): void {
   };
   sync(ir.term);
   for (const fn of ir.funcs) sync(fn.body);
-}
-
-// Converter recipe (cps.ts's convLambda): the body's free vars outside
-// `$ret` and the params.
-function freeVars(t: CTerm, bound: Set<string>): string[] {
-  const free = new Set<string>();
-  const walk = (t: CTerm, bound: Set<string>): void => {
-    const atom = (a: CAtom): void => {
-      if (a.t === "var" && !bound.has(a.name)) free.add(a.name);
-    };
-    const withB = (names: string[]): Set<string> => {
-      const b = new Set(bound);
-      for (const nm of names) b.add(nm);
-      return b;
-    };
-    switch (t.t) {
-      case "letk":
-        walk(t.body, withB([t.name, t.param]));
-        walk(t.rest, withB([t.name]));
-        return;
-      case "let":
-        if (t.rhs.t === "op" || t.rhs.t === "arr") for (const a of t.rhs.args) atom(a);
-        else if (t.rhs.t === "as") atom(t.rhs.arg);
-        else atom(t.rhs.obj);
-        walk(t.rest, withB([t.name]));
-        return;
-      case "bind":
-        atom(t.val);
-        walk(t.rest, withB([t.name]));
-        return;
-      case "mkfn":
-        walk(t.rest, withB([t.name]));
-        return;
-      case "call":
-        atom(t.fn);
-        for (const a of t.args) atom(a);
-        atom(t.k);
-        return;
-      case "dcall":
-        atom(t.fn);
-        for (const a of t.args) atom(a);
-        walk(t.rest, withB([t.name]));
-        return;
-      case "perform":
-        for (const a of t.args) atom(a);
-        atom(t.k);
-        return;
-      case "handle": {
-        walk(t.body, withB([t.ret]));
-        for (const c of t.cases)
-          walk(c.body, withB([t.exit, c.resume, ...c.params]));
-        return;
-      }
-      case "if":
-        atom(t.c);
-        walk(t.a, bound);
-        walk(t.b, bound);
-        return;
-      case "scope":
-        walk(t.rest, bound);
-        return;
-      case "dlet":
-        atom(t.val);
-        walk(t.rest, withB(t.fields));
-        return;
-      case "assign":
-        atom(t.val);
-        walk(t.rest, bound);
-        return;
-      case "jump":
-        atom(t.k);
-        atom(t.arg);
-        return;
-      case "halt":
-        atom(t.v);
-        return;
-      case "dret":
-        atom(t.v);
-        return;
-      default: assertNever(t);
-    }
-  };
-  walk(t, bound);
-  return [...free];
 }
 
 // Drop CFns no mkfn references (single-use inlining orphans the callee's
