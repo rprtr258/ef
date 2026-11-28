@@ -14,7 +14,7 @@
     "lint": "eslint '**/*.{ts,json,md}' && knip",
     "check": "bun check --no-script && bun check --no-script --cwd playground && bun check --no-script --cwd docs && bun check --no-script --cwd vscode",
     "check:deps": "bun compiler/scripts/check-runtime-deps.ts",
-    "install:vscode": "bun run --filter=vscode build && bun run --filter=vscode package && code --install-extension vscode/vscode-0.1.0.vsix",
+    "install:vscode": "bun run --filter=vscode build && bun run --filter=vscode package && code --install-extension vscode/*.vsix",
     "playground": "bun run --filter=playground dev",
     "docs": "bun run --filter=docs dev",
     "ci": "bun run typecheck && bun run lint && bun run check:deps && bun test --parallel"

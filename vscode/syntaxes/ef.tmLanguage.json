@@ -50,7 +50,7 @@
       "name": "support.type.ef"
     },
     "numbers": {
-      "match": "\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b",
+      "match": "\\b\\d+(?:\\.\\d+)?\\b",
       "name": "constant.numeric.ef"
     },
     "directives": {

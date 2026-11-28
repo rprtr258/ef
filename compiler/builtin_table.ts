@@ -50,7 +50,7 @@ const OPERATOR_ROWS: {name: string, params: number}[] = [
 // Shared with the wasm backend: the checker stamps numeric operator sites
 // with a concrete width (numKind), but polymorphic/escape-hatch sites stay
 // unstamped — the wasm backend must then fall back to the operator's
-// dynamic trampoline (see treeShakeBuiltins and emitOperatorInline).
+// dynamic trampoline (see treeShakeBuiltins).
 export const OPERATOR_OPS: Set<string> = new Set(OPERATOR_ROWS.map(r => r.name));
 
 // The one declarative builtin table. One entry per builtin; adding a

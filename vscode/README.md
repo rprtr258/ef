@@ -10,7 +10,8 @@ language with algebraic effects and effect handlers.
   the checker is fail-fast, so at most one error shows at a time. On a clean
   check, lint warnings (unused-arg, derived-any) underline the offending
   binder.
-- **Hover types** — inferred types of top-level bindings and builtins.
+- **Hover types** — inferred types for every checked subexpression: binders,
+  calls, operators, and subexpressions inside function bodies.
 - **Go-to-definition** — value names jump to their unique binding, effect
   names to their `effect` declaration, alias names to their alias item.
 

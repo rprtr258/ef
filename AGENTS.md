@@ -11,7 +11,7 @@ Hindley-Milner-flavoured type system with effect tracking.
   `compiler/backend/` — `backend/interpreter/` and `backend/wasm/`):
   `frontend/lexer.ts`, `frontend/parser.ts`, `frontend/walk.ts`
   (the shared AST traversal — `exprChildren` child order + `forEachBinder` binder sites —
-  consumed by analysis, the checker's scanners, lint, and the LSP), `frontend/types.ts` (checker), `env.ts` (runtime
+  consumed by analysis, the checker's scanners, lint, and the LSP), `frontend/types.ts` (checker), `frontend/unify.ts` (the unifier: the `Unifier` state — union-find/binding, one instance per check, carried in `Checked` — and its free functions `uniUnify`/`uniRes`/`uniResolveNums`/…), `frontend/type_display.ts` (type rendering: `showT`/`showEffRow`, `showErr`, the `TypeError_` error), `env.ts` (runtime
   values), `builtin_table.ts` (the declarative builtin table — pure rows
   (name, kind, checker sig); leaf module), `builtins.ts` (runtime impls for
   those rows; a new builtin is one row in builtin_table.ts plus one impl
@@ -45,7 +45,9 @@ Hindley-Milner-flavoured type system with effect tracking.
   leaf over the CPS IR)/`wasm_plan.ts` (the frame/slot planner: one
   traversal assigning every binding a slot, publishing the immutable Plan
   and owning the `__p` annotations consumed via accessors)/
-  `wasm_emit.ts`/`wasm_module.ts` — see item 11),
+  `wasm_emit.ts`/`wasm_module.ts` — see item 11), `backend/wasm/wasm_consts.ts`
+  (the opcode/heaptype constants shared by the emitters and the lowering
+  maps, plus the heapTypes load-time pin),
   `backend/wasm/wasm_run.ts` (binaryen-free wasm host runtime:
   instantiation, GC↔JS boxing, effect interpretation routed through
   trace.ts's `runTraced`),
@@ -57,17 +59,20 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
   lambda-type stamps land in `Checked.stamps` (keyed by ExprID), which
   `toCps(prog, checked.stamps)` consumes — the AST stays pure parse output),
 `frontend/lint/` (`index.ts`, one module per pass:
-  `unused_args.ts`, `derived_any.ts`), `prims.ts` (the type-shape universe:
+  `unused_args.ts`, `derived_any.ts`), `ops.ts` (the operator vocabulary as
+  data — names, classifications, and the runtime trap-message constructors;
+  a leaf every stage consults), `prims.ts` (the type-shape universe:
   the `Type` union shapes, `EffectSig`, the prim constants and shape
   constructors — a leaf, so the builtin table and the parser hold types and
   sigs with no runtime dependency on the checker), `assert.ts` (the
   `assertNever` exhaustive-switch guard — every switch over `Expr` ends in
   it, so a new node variant fails typecheck in each walker that forgets it),
-  frontends `cli.ts`/`repl.ts`.
+  frontends `cli.ts`/`repl.ts`/`lsp.ts`.
 - Tests (under `compiler/`, backends' suites co-located with them under
   `compiler/backend/`): the lint suites `frontend/lint/*.test.ts` +
   `frontend/analysis.test.ts` + `ops.test.ts` +
-  `frontend/cps_opt.test.ts` (shared stages) + `backend/interpreter/index.test.ts` (the
+  `frontend/cps_opt.test.ts` (shared stages) + `frontend/typechecker.test.ts` +
+  `backend/interpreter/index.test.ts` (the
   language suite run through the interpreter) + `backend/wasm/wasm.test.ts` +
   `backend/parity.test.ts` (table-driven interpreter↔wasm parity over
   `examples/*.ef`, the `benchmarks/*.ef` at small parity inputs, and the
@@ -80,7 +85,8 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
   `Exit!` sentinel +
   seeded `Random!` override; wasm.test.ts keeps only wasm-internal assertions —
   module structure, host imports, plan/slot annotations, ABI, host
-  injections) + `cli.test.ts` (CLI integration smoke: argv, exit codes, stdout/stderr),
+  injections) + `cli.test.ts` (CLI integration smoke: argv, exit codes, stdout/stderr) +
+  `repl.test.ts`,
   with the shared runner (`runOnce`) defined in parity.test.ts (`bun:test`).
 - Run a file: `bun compiler/cli.ts run <file>` (subcommands: `run`, `wasm`,
   `runwasm`, `types`, `lint`, `repl`, `lsp`).
@@ -124,18 +130,19 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
    name occurrence (alias decls/uses, type params, effect decls, `! { … }`
    rows, `Op!` performs, case labels) — the LSP's semantic-tokens source;
    failed alias attempts truncate their recordings on rewind.
-3. **`frontend/types.ts`** — the checker. `Type` union, the `Unifier` class (one instance per check: all
-   union-find/binding state lives there, carried in `Checked`), and a per-call `TokenRecorder`
-   threaded through checking that records `semToks` — value-identifier semantic tokens for the LSP,
+3. **`frontend/types.ts`** — the checker. A per-call `TokenRecorder`
+   threaded through checking records `semToks` — value-identifier semantic tokens for the LSP,
    kind `function`/`variable` by resolved type — plus per-node types and effect sigs, all carried
-   out on `Checked`.
-   `unify`, `infer`, `infer`, and a checker `Env` whose values may be `Scheme` thunks
-   (polymorphism). `checkProgram(prog, acc?): Checked` — `acc` is the
+   out on `Checked`. `infer` and
+   `checkProgram(prog, acc?): Checked` — `acc` is the
    previous result passed back to accumulate bindings (the REPL protocol);
    `lastType` is returned fully resolved, as is `Env.lookupResolved`;
    `Checked.unhandled` carries the items' residual top-level effect rows
    (performed ops with no matching handler in their subtree) for exec's
-   fail-fast check.
+   fail-fast check. The `Type` shapes live in prims.ts; the unification
+   machinery is `frontend/unify.ts`'s `Unifier` state plus free functions
+   (`uniUnify`, `uniRes`, `uniResolveNums`, …); type rendering is
+   `frontend/type_display.ts` (`showT`, `showErr`, `TypeError_`).
 4. **`env.ts`** — runtime `Value`s, `Outcome`/`Cont` (CPS plumbing), runtime
    `Env`, the operator closures (`OPS` — shared with the wasm host's
    `ef_binop` import), `show`.
@@ -154,8 +161,12 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
    rows (`map`/`each`/`flatmap` — CPS, they call ef closures) have their
    impls in eval.ts (item 10), the one module that can apply a closure.
    Operators
-   (`+ - * / % == neg` ...) stay in `env.ts`: the checker special-cases
-   them structurally, and no honest type signature exists for them.
+   (`+ - * / % == neg` ...) have their vocabulary as data in `ops.ts`
+   (names, classifications, trap-message constructors — a leaf, so parser,
+   checker, analysis, and both runtimes derive from it): `env.ts` keeps the
+   unstamped `OPS` closures (the checker special-cases them structurally, and
+   no honest type signature exists for them), and eval.ts's `widthOp` is the
+   width-stamped dispatch (item 10).
 6. **`frontend/analysis.ts`** — frontend analysis passes over a parsed program, a
    parser-types-only leaf module importable by both backends (module init
    order is order-independent — the graph is acyclic; see AGENTS.md's
@@ -278,8 +289,10 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
    `derived_any.ts` (`derived-any`, typecheck-backed — `lint` runs
    `checkProgram` best-effort, type-aware passes skip unchecked programs).
 13. **Frontends** — `cli.ts` (`ef run|wasm|runwasm|types|lint <file>`,
-    `ef repl`, `ef lsp`) and `repl.ts`
-   (line loop over eval.ts's `runLine`; bindings accumulate across lines).
+    `ef repl`, `ef lsp`), `repl.ts`
+   (line loop over eval.ts's `runLine`; bindings accumulate across lines),
+   and `lsp.ts` (the language server over stdio: full-text sync diagnostics,
+   lint warnings, hover types, go-to-definition, semantic tokens).
    `wasm` embeds the module's ops table in the binary (the `ef_ops` custom
    section — the wasm pipeline tree-shakes builtin ops, so the code alone
    doesn't determine the host's op table); `runwasm` of a `.wasm` path reads

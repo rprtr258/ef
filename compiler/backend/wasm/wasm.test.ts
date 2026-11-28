@@ -362,14 +362,12 @@ caller :: fn(x: i64): i64 { mixed(x) + 1 };
     expect(plan.cfnPure[1]).toBe(false); // caller: dcall to an impure fn
   });
 
-  test("any-callee impure chain: stays on the generic path (known pre-existing wasm divergence)", () => {
+  test("any-callee impure chain: stays on the generic path, handler reach holds", () => {
     // h is direct-classified but impure through the any hole (g's body has a
     // generic call whose callee performs at runtime). The fixpoint keeps h
-    // and every gate off this chain; the wasm op-discovery miss behind the
-    // any-call is a pre-existing known limitation (see plan Non-goals) —
-    // Inlining now routes the any-callee chain's handler reach correctly:
-    // both backends agree on 43 (the op reaches the handler through the
-    // inlined g body).
+    // and every gate off this chain, so the op discovery cannot miss it:
+    // inlining routes the any-callee chain's handler reach and both backends
+    // agree on 43 (the op reaches the handler through the inlined g body).
     const src = `Op :: effect(): i64;
 g :: fn(a: any): i64 { a(0) };
 h :: fn(f: any): i64 { g(f) };

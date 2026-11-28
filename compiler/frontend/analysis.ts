@@ -59,7 +59,7 @@ export function performsAnyOp(prog: Program): boolean {
 // Note this is a SYNTACTIC listing — performs inside a handler that catches
 // them still appear. For whole-program semantics (which ops escape to the
 // runner), see types.ts's Checked.unhandled, computed by the checker's own
-// ops-minus-handled tracking; `ef ops` prints that instead.
+// ops-minus-handled tracking; `ef types` prints that instead.
 export function collectEffectOps(prog: Program): string[] {
   const ops: string[] = [];
   visitExprs(prog, (e) => {
