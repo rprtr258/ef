@@ -5,48 +5,30 @@
 // Adding a builtin means one entry there plus one impl row here (natives:
 // one impl row in eval.ts).
 import {readFileSync, writeFileSync} from "node:fs";
-import {BUILTIN_TABLE} from "./builtin_table.ts";
+import {BUILTIN_TABLE, type BuiltinDecl} from "./builtin_table.ts";
 import {Env, OPS, num, show, asSlice, mkSlice, sliceElems, type Cont, type Native, type Outcome, type Value} from "./env.ts";
 import {errIndexOOB, errSubRangeOOB, OP_NEG, OP_NOT} from "./ops.ts";
-import {type Unifier, type Type} from "./frontend/unify.ts";
-import type {EffectSig} from "./frontend/types.ts";
 
+// The runtime entry per table row: the declarative fields (name, checker
+// signature t or sig, pnames) come from builtin_table.ts's BuiltinDecl —
+// derived here, not re-typed — plus the impl. `params` is checker/backend
+// ABI only, dropped at the runtime boundary. The `run` kind is runtime-only:
+// a table fn row whose value closes over the run's program args (RUN_FNS),
+// so the merged entry carries the factory and builtinValue applies it per
+// seeding from the seeders' `args` parameter.
+type FnRow = Extract<BuiltinDecl, {kind: "fn"}>;
 type Builtin =
-  // A plain builtin: lifted to a runtime native as `k(fn(...args))`. `t` is its
-  // checker signature — a thunk for polymorphic builtins (fresh vars per use).
-  | {
-    kind: "fn",
-    name: string,
-    t: Type | ((u: Unifier) => Type),
-    pnames?: string[], // display-only param names — LSP hover text
-    fn: (...args: Value[]) => Value,
-  }
+  // A plain builtin: lifted to a runtime native as `k(fn(...args))`.
+  | (Omit<FnRow, "kind" | "params"> & {kind: "fn", fn: (...args: Value[]) => Value})
   // A builtin value: bound in the runtime env as the value itself (`fn()`),
-  // not as a native fn. `t` is its non-function checker type.
-  | {
-    kind: "value",
-    name: string,
-    t: Type | ((u: Unifier) => Type),
-    fn: Value,
-  }
-  // A run-scoped fn (RUN_FNS): its value closes over the run's program
-  // args, so the merged entry carries the factory and builtinValue applies
-  // it per seeding from the seeders' `args` parameter.
-  | {
-    kind: "run",
-    name: string,
-    t: Type | ((u: Unifier) => Type),
-    pnames?: string[],
-    fn: (argv: string[]) => Value,
-  }
+  // not as a native fn.
+  | (Omit<Extract<BuiltinDecl, {kind: "value"}>, "kind" | "params"> & {kind: "value", fn: Value})
+  // A run-scoped fn (RUN_FNS): its value closes over the run's program args.
+  | (Omit<FnRow, "kind" | "params"> & {kind: "run", fn: (argv: string[]) => Value})
   // A builtin effect: declared to the checker via `sig`, and given a default
   // host interpretation used by `runTop` when left unhandled.
-  | {
-    kind: "effect",
-    name: string,
-    sig: EffectSig,
-    interp: (args: Value[], k: Cont) => Outcome,
-  }
+  | (Omit<Extract<BuiltinDecl, {kind: "effect"}>, "kind"> &
+    {kind: "effect", interp: (args: Value[], k: Cont) => Outcome})
 ;
 
 function lift(fn: (...a: Value[]) => Value): Native {

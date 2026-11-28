@@ -23,7 +23,7 @@ import {
 // polymorphic builtins (fresh vars per use); `params` is the fixed-arity
 // ABI both backends agree on; `pnames` is display-only (LSP hover text).
 // Effect rows declare via `sig` (its params length is their arity).
-type BuiltinDecl =
+export type BuiltinDecl =
   | {kind: "fn", name: string, t: Type | ((u: Unifier) => Type), params: number, pnames?: string[]}
   | {kind: "value", name: string, t: Type, params: number}
   | {kind: "native", name: string, t: (u: Unifier) => Type, params: number, pnames?: string[]}
