@@ -8,6 +8,7 @@ import binaryen from "binaryen";
 import {type Program} from "../../frontend/parser.ts";
 import {BUILTINS, EFFECT_OPS, builtinRefs, builtinValueUses, collectEffectOps, performsAnyOp} from "../../frontend/analysis.ts";
 import {_T, StaticDesc, WasmError, type Discovery, type IndexRegistrar, type Layout, type Opt} from "./wasm_types.ts";
+import {assertNever} from "../../assert.ts";
 import {BUILTIN_IMPORTS, DBGEMIT, HOST_IMPORTS, OPERATOR_OPS, SIGS, mapLikeFrameWords, vt} from "./wasm_tables.ts";
 import {DBGTRACE} from "./wasm_trace.ts";
 import {type Fn, newFn, register, type Indices} from "./wasm_body.ts";
@@ -135,6 +136,9 @@ export function discover(ir: CIr, prog: Program): Discovery {
         break;
       case "dret":
         atom(t.v);
+        break;
+      default:
+        assertNever(t);
         break;
     }
   };

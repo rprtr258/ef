@@ -41,6 +41,23 @@ describe("ops vocabulary", () => {
     expect([...TRAPPING_OPS].sort()).toEqual(["%", "/"]);
   });
 
+  test("classifications tile STAMPED_OPS without overlap", () => {
+    // The sets partition the vocabulary the checker dispatches structurally:
+    // every stamped operator belongs to exactly one classification, so a
+    // runtime dispatch over one set cannot silently fall through to another's
+    // arm.
+    const union = new Set([...ARITH_OPS, ...CMP_OPS, ...EQ_OPS, OP_ADD, OP_NEG]);
+    expect([...union].sort()).toEqual([...STAMPED_OPS].sort());
+    expect(union.size).toBe(STAMPED_OPS.size);
+  });
+
+  test("trapping ops are arith, never stamped-exempt", () => {
+    for (const op of TRAPPING_OPS) {
+      expect(ARITH_OPS.has(op)).toBe(true);
+      expect(STAMPED_OPS.has(op)).toBe(true);
+    }
+  });
+
   test("trap message texts (interpreter/wasm parity contract)", () => {
     expect(errDivByZero()).toBe("integer divide by zero");
     expect(errIntOverflow()).toBe("integer overflow");

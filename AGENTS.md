@@ -303,7 +303,7 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
   modules, update this file's module list and Architecture section and any
   affected `docs/content/dev/` pages **in the same change**.
 - **`bun run ci` must pass** — host typecheck (`bun check`), eslint (which
-  includes the comment-hygiene custom rule `eslint/rules/comment-hygiene.ts`:
+  includes the comment-hygiene custom rule from the `@rprtr258/eslint-rules` package:
   comments and prose must describe the present — no dead provenance,
   removed-backend references, off-repo decision-log labels, or
   resolved-transition wording; git history is the archive), the

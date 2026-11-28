@@ -366,7 +366,7 @@ function widthOp(op: string, a: Value, b: Value | undefined, nk: string): Value 
       case OP_GT: return ba > bb;
       case OP_LE: return ba <= bb;
       case OP_GE: return ba >= bb;
-      default: return assertNever(op as never); // unreachable
+      default: throw new Error("internal: unhandled operator " + op);
     }
   }
   const x = a as number;
@@ -379,7 +379,8 @@ function widthOp(op: string, a: Value, b: Value | undefined, nk: string): Value 
     case OP_LT: return x < y;
     case OP_GT: return x > y;
     case OP_LE: return x <= y;
-    default: return x >= y; // >=
+    case OP_GE: return x >= y;
+    default: throw new Error("internal: unhandled operator " + op);
   }
 }
 

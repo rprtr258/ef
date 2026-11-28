@@ -13,6 +13,7 @@
 // top of wasm.ts.
 
 import {WasmError} from "./wasm_types.ts";
+import {assertNever} from "../../assert.ts";
 import {type CIr, type CTerm, type CAtom, type CPrim, type CFn} from "../../frontend/cps_ir.ts";
 import {analyzeDevirt, numericEntries, type Devirt, type NumEntry} from "./wasm_devirt.ts";
 import {OP_EQ, OP_GE, OP_GT, OP_LE, OP_LT, OP_NE} from "../../ops.ts";
@@ -208,8 +209,10 @@ function numberLetks(t: CTerm, opKs: Set<string>, at: Map<string, {enter: number
       numberLetks(t.a, opKs, at, st);
       numberLetks(t.b, opKs, at, st);
       break;
+    case "jump": case "dret": case "halt":
+      break; // no letk bindings
     default:
-      break; // jump/halt: no letk bindings
+      assertNever(t);
   }
 }
 
@@ -260,8 +263,10 @@ export function analyzeEscapes(term: CTerm): Set<string> {
         walk(t.a, root);
         walk(t.b, root);
         break;
+      case "dret": case "halt":
+        break; // atoms only, no sub-terms to walk
       default:
-        break;
+        assertNever(t);
     }
   };
   let before = -1;
@@ -284,7 +289,8 @@ function jumpsTo(t: CTerm, name: string): boolean {
     case "handle":
       return jumpsTo(t.body, name) || t.cases.some(c => jumpsTo(c.body, name));
     case "if": return jumpsTo(t.a, name) || jumpsTo(t.b, name);
-    default: return false;
+    case "dret": case "halt": return false;
+    default: return assertNever(t);
   }
 }
 
@@ -298,7 +304,9 @@ function countTopBinds(t: CTerm): number {
     // dcall binds its result inside its thunk's activation frame, not the
     // site's spine frame.
     case "dcall": return 0;
-    default: return 0; // if/letk/handle/scope open their own frames/units
+    case "call": case "perform": case "jump": case "dret": case "halt": return 0;
+    case "if": case "letk": case "handle": case "scope": return 0; // they open their own frames/units
+    default: return assertNever(t);
   }
 }
 
@@ -568,15 +576,6 @@ function planUnit(cx: Cx, term: CTerm, base: TScope, esc: Set<string>): void {
         walk(t.a, ts, esc);
         walk(t.b, ts, esc);
         break;
-      case "call":
-        readAtom(cx, ts, t.fn);
-        for (const a of t.args) readAtom(cx, ts, a);
-        readAtom(cx, ts, t.k);
-        break;
-      case "perform":
-        for (const a of t.args) readAtom(cx, ts, a);
-        readAtom(cx, ts, t.k);
-        break;
       case "jump":
         readAtom(cx, ts, t.k);
         readAtom(cx, ts, t.arg);
@@ -588,7 +587,7 @@ function planUnit(cx: Cx, term: CTerm, base: TScope, esc: Set<string>): void {
         readAtom(cx, ts, t.v);
         break;
       default:
-        break;
+        assertNever(t);
     }
   };
   walk(term, base, esc);

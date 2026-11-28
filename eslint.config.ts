@@ -35,6 +35,7 @@ export default defineConfig([
       "@rprtr258/no-boolean-literal-compare": "error",
       "@rprtr258/no-restating-comments": "error",
       "@rprtr258/no-import-cycles": "error",
+      "no-duplicate-case": "error",
       "eqeqeq": ["error", "always"],
       "object-curly-spacing": ["error", "never"],
       "semi": ["error", "always"],
