@@ -1,7 +1,8 @@
 import type {Expr, ExprID, Program, TypeTok} from "./parser";
-import {BUILTINS, BUILTIN_TABLE} from "../builtin_table.ts";
+import {BUILTIN_TABLE} from "../builtin_table.ts";
 import {ARITH_OPS, CMP_OPS, EQ_OPS, OP_ADD, OP_DIV, OP_NEG, OP_NOT} from "../ops.ts";
 import {TANY, TBOOL, TFLOAT, TINT, TUNIT, TSTR, rowOf, tArr, tFun, tTup, type EffectSig} from "../prims.ts";
+import {BUILTIN_NAMES} from "./analysis.ts";
 import {showT, TypeError_} from "./type_display.ts";
 import {
   FLOAT_NAMES, INT_NAMES, NUMERIC_NAMES, widthOf,
@@ -40,9 +41,8 @@ export type {EffectSig} from "../prims.ts";
 
 // Names no binding may take: BUILTINS is the shared list of everything an
 // ef program can name — operators (structural, not env-seeded) plus
-// non-effect builtins. Read at module init from builtin_table.ts, a leaf —
-// init-order safe by construction.
-const BUILTIN_NAMES = new Set(BUILTINS.map(b => b.name));
+// non-effect builtins. analysis.ts derives the set once (shared with
+// cps.ts's direct-call check).
 
 // No shadowing: a binding may not take any name reachable from its frame —
 // not a builtin (they live in the top frame), not an enclosing binding, not
