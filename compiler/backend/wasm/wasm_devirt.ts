@@ -55,7 +55,7 @@ type Edge =
   | {k: "unknown"};         // resume binder / any-smuggled value / unprovable slot
 
 const edgePure = (e: Edge, pure: boolean[]): boolean =>
-  e.k === "ok" || (e.k === "fun" && pure[e.fun] === true);
+  e.k === "ok" || (e.k === "fun" && pure[e.fun]);
 
 export function analyzeDevirt(ir: CIr): Devirt {
   const sites = new Map<CTerm, SiteInfo>();
@@ -284,7 +284,7 @@ export function analyzeDevirt(ir: CIr): Devirt {
   // vector, and the cell path already handles it.)
   for (const [t, si] of sites) {
     if (t.t !== "dcall" || si.devirt === undefined) continue;
-    if (pure[si.devirt] !== true) continue;
+    if (!pure[si.devirt]) continue;
     const facts = restFacts.get(t);
     if (facts === undefined) continue;
     if (facts.sus || !facts.es.every(e => edgePure(e, pure))) continue;

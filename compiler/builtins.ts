@@ -1,15 +1,17 @@
 // builtins: the runtime half of the builtin table — impls for the
-// declarative rows in builtin_table.ts (plain closures, CPS natives, effect
-// interps). Adding a builtin means one entry there plus one impl row here.
+// declarative rows in builtin_table.ts (values, plain fns, effect interps).
+// The CPS natives (map/each/flatmap — they call ef closures) live in the
+// interpreter instead, their only dependency being eval.ts's apply.
+// Adding a builtin means one entry there plus one impl row here (natives:
+// one impl row in eval.ts).
 import {readFileSync, writeFileSync} from "node:fs";
-import {apply} from "./backend/interpreter/eval.ts";
 import {BUILTIN_TABLE} from "./builtin_table.ts";
-import {num, show, asSlice, mkSlice, sliceElems, type Cont, type Outcome, type Value} from "./env.ts";
-import {errIndexOOB, errSubRangeOOB} from "./ops.ts";
+import {Env, OPS, num, show, asSlice, mkSlice, sliceElems, type Cont, type Native, type Outcome, type Value} from "./env.ts";
+import {errIndexOOB, errSubRangeOOB, OP_NEG, OP_NOT} from "./ops.ts";
 import {type Unifier, type Type} from "./frontend/unify.ts";
 import type {EffectSig} from "./frontend/types.ts";
 
-export type Builtin =
+type Builtin =
   // A plain builtin: lifted to a runtime native as `k(fn(...args))`. `t` is its
   // checker signature — a thunk for polymorphic builtins (fresh vars per use).
   | {
@@ -27,13 +29,15 @@ export type Builtin =
     t: Type | ((u: Unifier) => Type),
     fn: Value,
   }
-  // A builtin that calls ef closures mid-flight (map/each/flatmap): CPS native.
+  // A run-scoped fn (RUN_FNS): its value closes over the run's program
+  // args, so the merged entry carries the factory and builtinValue applies
+  // it per seeding from the seeders' `args` parameter.
   | {
-    kind: "native",
+    kind: "run",
     name: string,
     t: Type | ((u: Unifier) => Type),
-    pnames?: string[], // display-only param names — LSP hover text
-    fn: (args: Value[], k: Cont) => Outcome,
+    pnames?: string[],
+    fn: (argv: string[]) => Value,
   }
   // A builtin effect: declared to the checker via `sig`, and given a default
   // host interpretation used by `runTop` when left unhandled.
@@ -45,19 +49,62 @@ export type Builtin =
   }
 ;
 
-// Program args behind `args` / the wasm host's ef_args import: everything
-// after the source/module path on the ef command line (cli.ts's run/runwasm).
-// Set by the runners at their boundary —
-// REPL, tests, and direct run()/runModule() calls default to []. The
-// builtins table is a module-level constant with no ctx access, so the
-// value has to ride in here rather than on Ctx.
-let programArgs: string[] = [];
-export function setProgramArgs(argv: string[]): void { programArgs = argv; }
+function lift(fn: (...a: Value[]) => Value): Native {
+  return {tag: "native", fn: (args, k) => k(fn(...args))};
+}
+
+// The runtime value for one non-effect builtin: `kind: "value"` binds as
+// the value itself (PI), `kind: "fn"` lifts to a CPS native, `kind: "run"`
+// closes over the run's args — so runtime binding matches the checker,
+// which binds every non-effect builtin by its `t`.
+function builtinValue(b: Exclude<(typeof builtins)[number], {kind: "effect"}>, args: string[]): Value {
+  if (b.kind === "value") return b.fn;
+  if (b.kind === "run") return lift(() => b.fn(args));
+  return lift(b.fn);
+}
+
+export function globalEnv(refs?: Set<string>): Env {
+  const g = new Env(null);
+  for (const [s, f] of OPS) g.vars.set(s, lift(f));
+  g.vars.set(OP_NEG, lift(a => typeof a === "bigint" ? -a : -num(a)));
+  g.vars.set(OP_NOT, lift(a => a === false || a === null));
+  // Named builtins and their impls come from the one table above.
+  // With `refs`, only referenced builtins bind — exec seeds missing ones
+  // incrementally per call, matching the wasm module's tree-shaken builtin
+  // table; without, all bind.
+  for (const b of builtins) {
+    if (b.kind === "effect" || (refs !== undefined && !refs.has(b.name))) continue;
+    // []: globalEnv's all-bindings path serves the table audit's name
+    // comparison; per-run envs bind through seedBuiltins, which carries the
+    // run's args for the run-scoped rows.
+    g.vars.set(b.name, builtinValue(b, []));
+  }
+  return g;
+}
+
+// seedBuiltins: bind builtin names in `refs` that `env` doesn't define yet.
+// exec calls this per program/REPL line so a later line can reference a
+// builtin no earlier line used; existing bindings are never overwritten (a
+// user `let` shadows the builtin for its whole lifetime). `args` is the
+// run's program args, closing into the run-scoped rows' values.
+export function seedBuiltins(env: Env, refs: Set<string>, args: string[] = []): void {
+  for (const b of builtins) {
+    if (b.kind === "effect" || !refs.has(b.name) || env.vars.has(b.name)) continue;
+    env.vars.set(b.name, builtinValue(b, args));
+  }
+}
+
+// Run-scoped fns: impls whose value depends on the run's program args, so
+// they cannot be static rows like FN_IMPLS — globalEnv/seedBuiltins
+// construct their values per runtime env from the `args` parameter.
+const RUN_FNS: Record<string, (argv: string[]) => Value> = {
+  args: (argv) => mkSlice(argv),
+};
 
 // Impls keyed by builtin name, one row per table entry (analysis.test.ts's
 // IMPL_KEYS audit pins the name sets together per kind). Plain fns lift to
 // runtime natives as `k(fn(...args))`; values bind as the value itself;
-// natives and effect interps are CPS functions.
+// effect interps are CPS functions.
 const FN_IMPLS: Record<string, (...args: Value[]) => Value> = {
   sub: (xs, fv, tv) => {
     // Zero-copy view of [from, to): shares the backing, offset shifts.
@@ -100,7 +147,6 @@ const FN_IMPLS: Record<string, (...args: Value[]) => Value> = {
   number: a => parseFloat(a as string),
   // Declared [TU8] — elements are plain JS numbers masked to a byte.
   bytes: a => mkSlice(Array.from(Buffer.from(a as string, "utf8"), b => b & 255)),
-  args: () => mkSlice(programArgs),
   get: (xs, i) => {
     const s = asSlice(xs);
     const idx = num(i);
@@ -121,44 +167,6 @@ const FN_IMPLS: Record<string, (...args: Value[]) => Value> = {
 };
 
 const VALUE_IMPLS: Record<string, Value> = {PI: Math.PI};
-
-const NATIVE_IMPLS: Record<string, (args: Value[], k: Cont) => Outcome> = {
-  map: (args, k) => {
-    const f = args[0]!;
-    const s = asSlice(args[1]);
-    const out = new Array<Value>(s.len);
-    function go(i: number): Outcome {
-      if (i >= s.len)
-        return k(mkSlice(out));
-      return apply(f, [s.data[s.off + i]!], v => { out[i] = v; return go(i + 1); });
-    }
-    return go(0);
-  },
-  each: (args, k) => {
-    const f = args[0]!, s = asSlice(args[1]);
-    function go(i: number): Outcome {
-      if (i >= s.len)
-        return k(null);
-      // The index param is typed i64 — hand the closure a BigInt.
-      return apply(f, [s.data[s.off + i]!, BigInt(i)], () => go(i + 1));
-    }
-    return go(0);
-  },
-  flatmap: (args, k) => {
-    const f = args[0]!, s = asSlice(args[1]);
-    const acc: Value[] = [];
-    function go(i: number): Outcome {
-      if (i >= s.len)
-        return k(mkSlice(acc));
-      // The index param is typed i64 — hand the closure a BigInt.
-      return apply(f, [s.data[s.off + i]!, BigInt(i)], v => {
-        acc.push(...sliceElems(asSlice(v)));
-        return go(i + 1);
-      });
-    }
-    return go(0);
-  },
-};
 
 // The builtin effects' default CPS interpretations. eval.ts's runTop
 // consumes these directly for unhandled effects; the host derivation below
@@ -209,12 +217,13 @@ const INTERPS: Record<string, (args: Value[], k: Cont) => Outcome> = {
 // can catch an impl row whose key has no matching table row — orphaned
 // dead code the lookups in `builtins` would never reach. The reverse gap
 // (a table row with no impl row) throws at init in `builtins` below.
+// (CPS natives audit against eval.ts's NATIVE_IMPLS instead; the fn keys
+// union the static FN_IMPLS rows and the run-scoped RUN_FNS rows.)
 export const IMPL_KEYS: {
-  fn: string[], value: string[], native: string[], effect: string[],
+  fn: string[], value: string[], effect: string[],
 } = {
-  fn: Object.keys(FN_IMPLS),
+  fn: [...Object.keys(FN_IMPLS), ...Object.keys(RUN_FNS)],
   value: Object.keys(VALUE_IMPLS),
-  native: Object.keys(NATIVE_IMPLS),
   effect: Object.keys(INTERPS),
 };
 
@@ -228,12 +237,18 @@ function impl<T>(row: T | undefined, name: string): T {
 // The one shared runtime table: declarative rows from builtin_table.ts plus
 // the impls above, keyed by name. Polymorphic `t` thunks instantiate fresh
 // vars per use, so entries are immutable and safe to share across programs.
-export const builtins: Builtin[] = BUILTIN_TABLE.map((d): Builtin => {
+// Native rows are skipped: they call ef closures, so their impls (and env
+// binding, per exec) live in backend/interpreter/eval.ts. Run-scoped fn
+// rows (RUN_FNS) merge as `kind: "run"` entries — their values construct
+// per seeding.
+const builtins: Builtin[] = BUILTIN_TABLE.flatMap((d): Builtin[] => {
   switch (d.kind) {
-    case "fn": return {...d, fn: impl(FN_IMPLS[d.name], d.name)};
-    case "value": return {...d, fn: impl(VALUE_IMPLS[d.name], d.name)};
-    case "native": return {...d, fn: impl(NATIVE_IMPLS[d.name], d.name)};
-    case "effect": return {...d, interp: impl(INTERPS[d.name], d.name)};
+    case "fn": return d.name in RUN_FNS
+      ? [{...d, kind: "run", fn: impl(RUN_FNS[d.name], d.name)}]
+      : [{...d, fn: impl(FN_IMPLS[d.name], d.name)}];
+    case "value": return [{...d, fn: impl(VALUE_IMPLS[d.name], d.name)}];
+    case "native": return [];
+    case "effect": return [{...d, interp: impl(INTERPS[d.name], d.name)}];
   }
 });
 
@@ -259,10 +274,12 @@ export const builtinEffectHosts: Record<string, (args: Value[]) => Value> =
     return out.value;
   }]));
 
-// Display-only param names for a builtin fn (LSP hover). Names live on the
-// entries themselves so adding a builtin stays a one-entry change; this is
-// just the name → names lookup. Value/effect entries have no `pnames`.
+// Display-only param names for a builtin fn (LSP hover), read off the
+// declarative table rows so every kind resolves — including the natives
+// whose impls live in eval.ts. Adding a builtin stays a one-entry change
+// in builtin_table.ts; this is just the name → names lookup.
+// Value/effect rows have no `pnames`.
 export function builtinParamNames(name: string): string[] | undefined {
-  const b = builtins.find(b => b.name === name);
-  return b !== undefined && "pnames" in b ? b.pnames : undefined;
+  const d = BUILTIN_TABLE.find(d => d.name === name);
+  return d !== undefined && "pnames" in d ? d.pnames : undefined;
 }

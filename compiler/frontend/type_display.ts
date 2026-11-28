@@ -9,7 +9,7 @@
 // here without a runtime cycle — the runtime edge runs unify →
 // type_display → lexer.
 import {ParseError, type Loc} from "./lexer.ts";
-import type {Effs, Type} from "./unify.ts";
+import type {Effs, Type} from "../prims.ts";
 
 // 1-based source position of the innermost expression being checked when
 // the error was thrown (set by infer's wrapper; undefined for whole-program

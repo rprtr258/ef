@@ -100,9 +100,6 @@
 // - Heap reclamation is the host GC's job: recursion depth costs only
 //   GC-reclaimed frame blocks.
 
-// (The eval⇄builtins import cycle is runtime-only on both sides — apply is
-// called from builtin closures, eval reads the effect interps lazily — so
-// module init order is free; no entry-order breaker import needed.)
 import binaryen from "binaryen";
 import {rejectUnhandled, type EffectInterp, type Prepared} from "../../frontend/pipeline.ts";
 import {toCps} from "../../frontend/cps.ts";

@@ -7,10 +7,10 @@ import {writeFileSync} from "node:fs";
 import binaryen from "binaryen";
 import {type Program} from "../../frontend/parser.ts";
 import {BUILTINS, EFFECT_OPS, builtinRefs, builtinValueUses, collectEffectOps, performsAnyOp} from "../../frontend/analysis.ts";
-import {_T, StaticDesc, ValueRef, WasmError} from "./wasm_types.ts";
+import {_T, StaticDesc, WasmError, type Discovery, type IndexRegistrar, type Layout, type Opt} from "./wasm_types.ts";
 import {BUILTIN_IMPORTS, DBGEMIT, HOST_IMPORTS, OPERATOR_OPS, SIGS, mapLikeFrameWords, vt} from "./wasm_tables.ts";
 import {DBGTRACE} from "./wasm_trace.ts";
-import {type Fn, newFn} from "./wasm_body.ts";
+import {type Fn, newFn, register, type Indices} from "./wasm_body.ts";
 import {registerHelpers} from "./wasm_emit.ts";
 import {registerCaseFns, registerCfns, registerRetResumes} from "./wasm_term.ts";
 import {hdlP, type Plan} from "./wasm_plan.ts";
@@ -27,160 +27,15 @@ const STR_ENC = new TextEncoder();   // string literals encode to UTF-8 at compi
 // mutable in place as before). compileWithOps composes the pipeline; the
 // emission phase at the bottom owns one local Emit context.
 
-// Phase 1 — discovery: effect-op interning (AST ops), handler-presence and
-// literal collection over the CPS IR. Written once; read by every later
-// phase and by emission.
-export type Discovery = {
-  // Literal presence maps (keys only; static layout resolves the global
-  // indices into Layout.numStatics/strStatics).
-  // "width:lexeme" → width — number literals with their stamped width (the
-  // f64 0.1 and the f32 0.1 are distinct statics; i64/u64 keys carry the
-  // raw source lexeme — a JS number loses bits beyond 2^53).
-  numLits: Map<string, string>,
-  // String literals + field names (field-access failure messages).
-  strLits: Set<string>,
-  // True iff the IR contains any `handle` node. K_HDL cells are pushed
-  // only by handle emission, so a handle-free program's k chains hold
-  // K_RET cells only and emitDispatch can skip the handler
-  // case-table scan.
-  hasHandle: boolean,
-  // Effect op table: builtin ops pre-seeded (analysis.ts EFFECT_OPS,
-  // builtins.ts table order); the program's performed/handled ops intern in
-  // first-appearance AST order (insertion order = the op table order).
-  // Returned to the host by compileWithOps as [...effOpIds.keys()].
-  effOpIds: Map<string, number>,
-};
-
-// Phase 2 — module-level optimization facts (OPT_PASSES at the bottom of the file).
-// Ordered passes over the program; each records facts the emitters
-// consume, and the IndexRegistrar assigns every defined function's funcref
-// index at its definition site (starting after the live imports).
-export type Opt = {
-  // Builtins referenced as VALUES (analysis.ts builtinValueUses —
-  // treeShakeBuiltins): $CLO pool closures are emitted only for these;
-  // call-only builtins are called directly via builtinFnIdx instead, and
-  // operator trampolines exist only when the operator is value-referenced.
-  valueBuiltins: Set<string>,
-  // Builtins the program references at all (values + call sites,
-  // shadowing-correct): layoutStatics/emitBuiltins emit only these.
-  usedBuiltins: Set<string>,
-  // The checker's stamps table (Checked.stamps), threaded for
-  // treeShakeBuiltins' numKind lookups.
-  numKinds?: readonly ({numKind?: string} | undefined)[],
-  // Live host imports (dropDeadHostImports) — a subset of HOST_IMPORTS in
-  // original order — and each name's funcref index. Defined functions
-  // register through the IndexRegistrar (wasm_pipeline.ts), each at its
-  // definition site; see the Phase 3 block for the order.
-  liveImports: string[],
-  impIdx: Map<string, number>,
-};
-
-// Phase 3 — funcref index registration. Each definition site declares its
-// own functions through the IndexRegistrar (registerHelpers in wasm_emit.ts,
-// the register* functions in wasm_term.ts/wasm_module.ts); the shared ret
-// fragments are created here. Registration order is the module's function
-// order — the funcref table is the identity mapping over the fn list, so
-// every block registers exactly where its emit site pushes.
-export type Indices = {
-  // funcref index → typeIdx — written only by the registrar; direct CALL
-  // targets resolve their signatures through it (indirect calls carry the
-  // type index in the stream).
-  funcRefTypes: Map<number, number>,
-  // The index allocator; emission-time sites (thunks, main, run, the host
-  // accessors) register through it as they create their functions.
-  reg: IndexRegistrar,
-  // Helper funcref indices: helpers always follow the live imports.
-  fTruthy: number,
-  fEq: number,
-  fBox: number,
-  fNum64: number,
-  fF32of: number,
-  fI32of: number,
-  fU32of: number,
-  fI64of: number,
-  fU64of: number,
-  // Numeric direct-ABI entries: numFn maps CFn index → its entry's funcref
-  // (CFns without an entry own no slot).
-  numFn: Map<number, number>,
-  // Shared default-Return case function, used only by handlers with npMax 0:
-  // reads the Return value emitDispatch stashed in hframe slot 1 and
-  // dispatches it through its k — eval.ts's `(v, k2) => k2(v)`.
-  identityRet: Fn,
-  // Shared resume-closure fn: the T_KABI fn every perform site's
-  // boxed resume binder points at.
-  resumeFn: Fn,
-  // Terminal-return fragment: a T_III_I thunk returning its param — the
-  // direct-fn dcall fallbacks' terminal chain link.
-  terminalRet: Fn,
-  // Trampoline funcref index per emitted builtin (direct builtin call sites
-  // target these instead of loading a $CLO and dispatching through the
-  // table).
-  builtinFnIdx: Map<string, number>,
-  // Pre-emission-registered functions, stashed for their body-emitting site
-  // in registration (== push) order.
-  helpers: Fn[],      // emitHelpers
-  cfnFns: Fn[],       // emitCfns — boxed entries, ir.funcs order
-  dnumFns: Fn[],      // emitCfns — numeric direct-ABI entries, ir.funcs order
-  caseFns: Fn[],      // emitCaseFns — op cases + explicit Return cases, fnIdx order
-  idRetFns: Fn[],     // emitCaseFns pass 2 — per-handle identities, idRetIdx order
-  retResFns: Fn[],    // emitRetResumes — per-handle Return resumes, retResumeIdx order
-  builtinFns: Fn[],   // emitBuiltins — usedBuiltins-filtered BUILTINS order
-};
-
-// The single writer of funcref index state: register() stamps the fn's
-// funcref index + section/table signature and records the sig for sigOf's
-// eager call-site resolution (funcRefTypes). Every registration must land
-// at the fn's push position — the funcref table maps slot i to the i-th
-// function of the module.
-export type IndexRegistrar = {
-  next: number,
-  slots: Map<string, number>,
-  funcRefTypes: Map<number, number>,
-};
-
+// Phase-plan types (Discovery/Opt/Indices/IndexRegistrar/Layout) live in the
+// leaves under the emitters — wasm_types.ts / wasm_body.ts — so the emitter
+// modules import no pipeline edge and the module graph stays acyclic.
+// Re-exported here for wasm.ts's pipeline-facing surface.
+export type {Discovery, Layout, Opt} from "./wasm_types.ts";
+export type {Indices} from "./wasm_body.ts";
 function newIndexRegistrar(impCount: number): IndexRegistrar {
   return {next: impCount, slots: new Map(), funcRefTypes: new Map()};
 }
-
-// Stamp fn with the next funcref index under `slot`; sig is the
-// type-section signature the fn is compiled under (a SIGS key).
-export function register(reg: IndexRegistrar, slot: string, fn: Fn, sig: number): number {
-  if (reg.slots.has(slot)) throw new WasmError(`internal: duplicate funcref slot ${slot}`);
-  const idx = reg.next++;
-  reg.slots.set(slot, idx);
-  fn.idx = idx;
-  fn.typeIdx = sig;
-  reg.funcRefTypes.set(idx, sig);
-  return idx;
-}
-
-// Phase 4 — static layout: immutable anyref globals with constant
-// initializers — deduped number literals, PI, string literals, true/false
-// i31s, unit, one $CLO per surviving builtin, and per-handle case tables
-// ($ELEMS of flat [opid, fnIdx, fsize, nparams] i31 quadruples). Every
-// static allocates one global index; buildModule turns its descriptor into
-// the initializer.
-export type Layout = {
-  statics: StaticDesc[],
-  // Unit/bool statics (unit = the global's initial ref.null any).
-  unitRef: ValueRef,
-  trueRef: ValueRef,
-  falseRef: ValueRef,
-  // PI constant global (only when the program references PI).
-  piG: number,
-  numStatics: Map<string, number>,   // "width:value" literal key → static global idx
-  strStatics: Map<string, number>,   // literal value → static global idx
-  cloOffsets: Map<string, number>,   // builtin name → static $CLO global idx
-  hdlTableOff: Map<number, number>,  // handle plan index → case-table static global idx
-  // Terminal K_RET cell (direct-fn dcall fallbacks chain here; its fragment
-  // returns the param the dispatcher delivered).
-  terminalCellG: number,
-  // Handler-boundary sentinel (immutable K_BND cell) and the mutable
-  // hctx global (the innermost $HDLCTX entry; null at top level). The
-  // sentinel's global index comes after every static; hctx after it.
-  bndG: number,
-  ctxG: number,
-};
 
 // --- phase functions ---------------------------------------------------------
 

@@ -4,11 +4,11 @@
 // The control plane — the IR term walk, perform/handle, case functions —
 // lives in wasm_term.ts. The design doc for the whole backend
 // lives at the top of wasm.ts.
-import {_T} from "./wasm_types.ts";
+import {_T, type Discovery, type IndexRegistrar, type Layout, type Opt} from "./wasm_types.ts";
 import {DBGEMIT, MOD} from "./wasm_tables.ts";
 import {DBGTRACE, TRACE_SITES} from "./wasm_trace.ts";
 import {Buf, Fn, anyref, f32, f64, fnLoop, i32, i64, newFn, pushRef, retCell, typed} from "./wasm_body.ts";
-import {type Discovery, type Indices, type IndexRegistrar, type Layout, type Opt, register} from "./wasm_pipeline.ts";
+import {type Indices, register} from "./wasm_body.ts";
 import type {Plan} from "./wasm_plan.ts";
 import * as w from "./wasm_consts.ts";
 

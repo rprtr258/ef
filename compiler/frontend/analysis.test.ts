@@ -5,11 +5,11 @@
 // the wasm tree-shake relies on.
 import {describe, expect, test} from "bun:test";
 import {parseProgram} from "./parser.ts";
-import {globalEnv} from "../env.ts";
-import {IMPL_KEYS, builtinParamNames} from "../builtins.ts";
+import {globalEnv, IMPL_KEYS, builtinParamNames} from "../builtins.ts";
+import {NATIVE_IMPLS} from "../backend/interpreter/eval.ts";
 import {BUILTIN_TABLE} from "../builtin_table.ts";
 import {newUnifier} from "./unify.ts";
-import {BUILTINS, EFFECT_OPS, builtinRefs, builtinValueUses, collectEffectOps, performsAnyOp} from "./analysis.ts";
+import {BUILTINS, EFFECT_OPS, NATIVE_BUILTINS, builtinRefs, builtinValueUses, collectEffectOps, performsAnyOp} from "./analysis.ts";
 import {OP_NEG} from "../ops.ts";
 
 const refs = (src: string) => builtinRefs(parseProgram(src));
@@ -22,8 +22,10 @@ describe("builtin_table (static checks)", () => {
     expect(EFFECT_OPS).toEqual(["Read", "Write", "Println", "Out", "Exit", "Wait", "Random"]);
   });
 
-  test("BUILTINS names == globalEnv bindings (operators + non-effect builtins)", () => {
-    const surface = new Set(BUILTINS.map(b => b.name));
+  test("BUILTINS names == globalEnv bindings (operators + non-effect, non-native builtins)", () => {
+    // CPS natives' impls live in the interpreter (eval.ts's NATIVE_IMPLS),
+    // seeded per exec — globalEnv binds only builtins.ts's impl rows.
+    const surface = new Set(BUILTINS.filter(b => !NATIVE_BUILTINS.has(b.name)).map(b => b.name));
     const env = new Set(globalEnv().vars.keys());
     expect([...surface].sort()).toEqual([...env].sort());
   });
@@ -67,11 +69,14 @@ describe("builtin_table (static checks)", () => {
     // builtins.ts's `builtins` derivation throws at module init on a table
     // row with no impl row; this audit pins the orphaned direction — an
     // impl row whose key matches no table row is silently dead there — and
-    // re-checks coverage as a test-level backstop.
-    for (const kind of ["fn", "value", "native", "effect"] as const) {
+    // re-checks coverage as a test-level backstop. The CPS natives' impls
+    // live in eval.ts and audit by the same rule against NATIVE_IMPLS.
+    for (const kind of ["fn", "value", "effect"] as const) {
       const tableNames = BUILTIN_TABLE.filter(d => d.kind === kind).map(d => d.name).sort();
       expect([...IMPL_KEYS[kind]].sort()).toEqual(tableNames);
     }
+    const nativeNames = BUILTIN_TABLE.filter(d => d.kind === "native").map(d => d.name).sort();
+    expect(Object.keys(NATIVE_IMPLS).sort()).toEqual(nativeNames);
   });
 });
 

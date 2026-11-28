@@ -43,7 +43,10 @@
 // source identifiers (the lexer only allows [A-Za-z0-9_]).
 
 import type {FunT} from "./unify.ts";
-import type {Value} from "../env.ts";
+
+// Literal payload: only the primitive constants the converter emits
+// (num/str/bool/unit AST nodes) — never a runtime closure/array, which flow
+// through mkfn/bind atoms instead.
 
 // Operand: literal or variable read. `stamp` = the checker's numeric-width
 // stamp (numKind): the interpreter normalizes the materialized/loaded value to
@@ -52,7 +55,7 @@ import type {Value} from "../env.ts";
 // Literals keep `raw` (the source lexeme): i64/u64 literals evaluate from it
 // because a JS number loses bits beyond 2^53.
 export type CAtom =
-  | {t: "lit", v: Value, raw?: string, stamp?: string}
+  | {t: "lit", v: null | number | string | boolean, raw?: string, stamp?: string}
   | {t: "var", name: string, stamp?: string, adaptFrom?: string};
 
 // Pure computations (no suspension inside): width-stamped operator, array/
@@ -154,3 +157,8 @@ export type CIr = {
   funcs: CFn[],
   term: CTerm,
 };
+
+// The function-body continuation, bound by apply at call entry. Lives here so
+// cps_inline.ts (which splices bodies around the RET boundary) shares the
+// reserved name without importing the converter.
+export const RET = "$ret";

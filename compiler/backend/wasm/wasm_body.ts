@@ -4,7 +4,7 @@
 // (one function's emitter: locals, frame slots, scope tracking). The
 // design doc for the whole backend lives at the top of wasm.ts.
 import binaryen from "binaryen";
-import {ValueRef, _T, WasmError} from "./wasm_types.ts";
+import {ValueRef, _T, WasmError, type IndexRegistrar} from "./wasm_types.ts";
 import {DBGEMIT, MOD, SIGS, STRUCT_FIELDS, vt} from "./wasm_tables.ts";
 import * as w from "./wasm_consts.ts";
 
@@ -388,10 +388,6 @@ export class Buf {
   structGet(t: number, fi: number): void {
     this.push(MOD.struct.get(fi, this.pop(), _T.HT[t], false));
   }
-  structSet(fi: number): void {
-    const v = this.pop(), ref = this.pop();
-    this.stmt(MOD.struct.set(fi, ref, v));
-  }
   arrayNew(t: number): void {
     this.push(MOD.array.new_default(_T.HT[t], this.pop()));
   }
@@ -420,19 +416,6 @@ export class Buf {
   refCast(ht: number, nullable: boolean): void {
     this.push(MOD.ref.cast(this.pop(), this.castType(ht, nullable)));
   }
-  // Both operands (locals x, y) are `ht` boxes → open the anyref-result if
-  // the emitters compute inside (refTest AND refTest, if 0x6e).
-  bothIs(ht: number, x: number, y: number): void {
-    this.localGet(x);
-    this.refTest(ht, false);
-    this.localGet(y);
-    this.refTest(ht, false);
-    this.num(w.AND);
-    this.if(0x6e);
-  }
-  // Push the f64 payload of the `ht` box in local `x` (localGet + cast +
-  // struct.get of field 0).
-  loadPayload(ht: number, x: number): void { this.localGet(x); this.refCast(ht, false); this.structGet(ht, 0); }
   // Cast target: nullable = the full (ref null ht) type; non-nullable = the
   // bare heap type for concrete types (binaryen takes it directly) or the
   // non-null form for abstract ones (i31/any/eq — their heap-type constants
@@ -729,4 +712,69 @@ function sigOf(em: FnOwner, funcrefIdx: number): {ps: binaryen.Type[], r: binary
     throw new WasmError(`internal: no sig for funcref ${funcrefIdx} (type ${typeIdx})`);
   }
   return {ps: sig.p.map((t) => vt(t)), r: sig.r === null ? null : vt(sig.r)};
+}
+
+// Phase 3 — funcref index registration. Each definition site declares its
+// own functions through the IndexRegistrar (registerHelpers in wasm_emit.ts,
+// the register* functions in wasm_term.ts/wasm_module.ts); the shared ret
+// fragments are created in wasm_pipeline.ts's assignIndices. Registration
+// order is the module's function order — the funcref table is the identity
+// mapping over the fn list, so every block registers exactly where its emit
+// site pushes.
+export type Indices = {
+  // funcref index → typeIdx — written only by the registrar; direct CALL
+  // targets resolve their signatures through it (indirect calls carry the
+  // type index in the stream).
+  funcRefTypes: Map<number, number>,
+  // The index allocator; emission-time sites (thunks, main, run, the host
+  // accessors) register through it as they create their functions.
+  reg: IndexRegistrar,
+  // Helper funcref indices: helpers always follow the live imports.
+  fTruthy: number,
+  fEq: number,
+  fBox: number,
+  fNum64: number,
+  fF32of: number,
+  fI32of: number,
+  fU32of: number,
+  fI64of: number,
+  fU64of: number,
+  // Numeric direct-ABI entries: numFn maps CFn index → its entry's funcref
+  // (CFns without an entry own no slot).
+  numFn: Map<number, number>,
+  // Shared default-Return case function, used only by handlers with npMax 0:
+  // reads the Return value emitDispatch stashed in hframe slot 1 and
+  // dispatches it through its k — eval.ts's `(v, k2) => k2(v)`.
+  identityRet: Fn,
+  // Shared resume-closure fn: the T_KABI fn every perform site's
+  // boxed resume binder points at.
+  resumeFn: Fn,
+  // Terminal-return fragment: a T_III_I thunk returning its param — the
+  // direct-fn dcall fallbacks' terminal chain link.
+  terminalRet: Fn,
+  // Trampoline funcref index per emitted builtin (direct builtin call sites
+  // target these instead of loading a $CLO and dispatching through the
+  // table).
+  builtinFnIdx: Map<string, number>,
+  // Pre-emission-registered functions, stashed for their body-emitting site
+  // in registration (== push) order.
+  helpers: Fn[],      // emitHelpers
+  cfnFns: Fn[],       // emitCfns — boxed entries, ir.funcs order
+  dnumFns: Fn[],      // emitCfns — numeric direct-ABI entries, ir.funcs order
+  caseFns: Fn[],      // emitCaseFns — op cases + explicit Return cases, fnIdx order
+  idRetFns: Fn[],     // emitCaseFns pass 2 — per-handle identities, idRetIdx order
+  retResFns: Fn[],    // emitRetResumes — per-handle Return resumes, retResumeIdx order
+  builtinFns: Fn[],   // emitBuiltins — usedBuiltins-filtered BUILTINS order
+};
+
+// Stamp fn with the next funcref index under `slot`; sig is the
+// type-section signature the fn is compiled under (a SIGS key).
+export function register(reg: IndexRegistrar, slot: string, fn: Fn, sig: number): number {
+  if (reg.slots.has(slot)) throw new WasmError(`internal: duplicate funcref slot ${slot}`);
+  const idx = reg.next++;
+  reg.slots.set(slot, idx);
+  fn.idx = idx;
+  fn.typeIdx = sig;
+  reg.funcRefTypes.set(idx, sig);
+  return idx;
 }

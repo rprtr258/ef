@@ -9,7 +9,8 @@
 // wasm tree-shakes and emits code.
 import {parseProgram, type Program} from "./parser.ts";
 import {checkProgram, type Checked} from "./types.ts";
-import {globalEnv, type Cont, type Env, type Outcome, type Value} from "../env.ts";
+import {globalEnv} from "../builtins.ts";
+import {type Cont, type Env, type Outcome, type Value} from "../env.ts";
 import {EFFECT_OPS} from "../builtin_table.ts";
 import {errUnhandled} from "../ops.ts";
 import {showT} from "./type_display.ts";

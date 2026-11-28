@@ -7,7 +7,7 @@
 // structurally, so operators are surface rows only.
 import type {Type, Unifier} from "./frontend/unify.ts";
 import {uniFresh, uniFreshEff} from "./frontend/unify.ts";
-import type {EffectSig} from "./frontend/types.ts";
+import type {EffectSig} from "./prims.ts";
 import {TU8, TI64, TANY, TF64, TFLOAT, TINT, TUNIT, TSTR, rowOf, tArr, tFun} from "./prims.ts";
 import {
   OP_ADD, OP_SUB, OP_MUL, OP_REM, OP_NEG,

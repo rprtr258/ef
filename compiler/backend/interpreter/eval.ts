@@ -10,15 +10,16 @@
 
 import type {Checked} from "../../frontend/types.ts";
 import type {Type} from "../../frontend/unify.ts";
-import {Env, show, asSlice, mkSlice, mkTup, sliceElems, type Cont, type Native, type Outcome, type Value, num, seedBuiltins, type Closure} from "../../env.ts";
-import {builtinRefs} from "../../frontend/analysis.ts";
+import {Env, show, asSlice, mkSlice, mkTup, sliceElems, type Cont, type Native, type Outcome, type Value, num, type Closure} from "../../env.ts";
+import {NATIVE_BUILTINS, builtinRefs} from "../../frontend/analysis.ts";
 import type {Program} from "../../frontend/parser.ts";
 import {prepare, newCtx, rejectUnhandled, requireUnitEntry, type Ctx, type EffectInterp} from "../../frontend/pipeline.ts";
-import {toCps, RET} from "../../frontend/cps.ts";
+import {toCps} from "../../frontend/cps.ts";
+import {RET} from "../../frontend/cps_ir.ts";
 import type {CAtom, CIr, CPrim, CTerm} from "../../frontend/cps_ir.ts";
 import {assertNever} from "../../assert.ts";
 import {errDivByZero, errIndexOOB, errIntOverflow, errUnhandled, OP_ADD, OP_DIV, OP_EQ, OP_GE, OP_GT, OP_LE, OP_LT, OP_MUL, OP_NE, OP_NEG, OP_REM, OP_SUB} from "../../ops.ts";
-import {builtinInterps, setProgramArgs} from "../../builtins.ts";
+import {builtinInterps, seedBuiltins} from "../../builtins.ts";
 import {runTraced, type RunTrace} from "../../trace.ts";
 
 function isNative(v: Value): v is Native {
@@ -28,7 +29,7 @@ function isClosure(v: Value): v is Closure {
   return v !== null && typeof v === "object" && v.tag === "fn";
 }
 
-export function apply(f: Value, args: Value[], k: Cont): Outcome {
+function apply(f: Value, args: Value[], k: Cont): Outcome {
   if (isNative(f))
     return f.fn(args, k);
   if (isClosure(f)) {
@@ -41,6 +42,50 @@ export function apply(f: Value, args: Value[], k: Cont): Outcome {
   }
   throw new Error("Not callable: " + show(f));
 }
+
+// The CPS natives — builtin_table.ts's `kind: "native"` rows (map/each/flatmap,
+// which call ef closures mid-flight) — live here, next to their only
+// dependency: apply, this interpreter's closure dispatcher. builtins.ts
+// cannot host them without importing this module back. exec seeds the
+// referenced ones into the runtime env per program, under the same
+// never-overwrite rule as builtins.ts's seedBuiltins.
+export const NATIVE_IMPLS: Record<string, (args: Value[], k: Cont) => Outcome> = {
+  map: (args, k) => {
+    const f = args[0]!;
+    const s = asSlice(args[1]);
+    const out = new Array<Value>(s.len);
+    function go(i: number): Outcome {
+      if (i >= s.len)
+        return k(mkSlice(out));
+      return apply(f, [s.data[s.off + i]!], v => { out[i] = v; return go(i + 1); });
+    }
+    return go(0);
+  },
+  each: (args, k) => {
+    const f = args[0]!, s = asSlice(args[1]);
+    function go(i: number): Outcome {
+      if (i >= s.len)
+        return k(null);
+      // The index param is typed i64 — hand the closure a BigInt.
+      return apply(f, [s.data[s.off + i]!, BigInt(i)], () => go(i + 1));
+    }
+    return go(0);
+  },
+  flatmap: (args, k) => {
+    const f = args[0]!, s = asSlice(args[1]);
+    const acc: Value[] = [];
+    function go(i: number): Outcome {
+      if (i >= s.len)
+        return k(mkSlice(acc));
+      // The index param is typed i64 — hand the closure a BigInt.
+      return apply(f, [s.data[s.off + i]!, BigInt(i)], v => {
+        acc.push(...sliceElems(asSlice(v)));
+        return go(i + 1);
+      });
+    }
+    return go(0);
+  },
+};
 
 // The env chain's root: the accumulator frame (ctx.env — a globalEnv,
 // parentless). Item-chain binds (the IR's `top` marker) land here: joins
@@ -340,9 +385,8 @@ function widthOp(op: string, a: Value, b: Value | undefined, nk: string): Value 
 
 // Unhandled builtin effects fall through to the one table's default
 // interpretation, keyed by op name (builtins.ts `builtinInterps`). The map
-// is a top-level const there — entry-order safe only same-module; deriving
-// it here instead would read `builtins` during eval's own init and be TDZ-
-// sensitive in the eval⇄builtins import cycle.
+// is a top-level const there; deriving it here instead would read `builtins`
+// during eval's own init and be TDZ-sensitive.
 function runTop(out: Outcome, interp?: EffectInterp, trace?: RunTrace): Value {
   while (true) {
     if (out.tag === "done")
@@ -381,15 +425,17 @@ export function exec(prog: Program, ctx: Ctx, checked: Checked, trace?: RunTrace
   // leaves the REPL accumulator untouched, like a type error does.
   rejectUnhandled(checked, ctx.interp);
   ctx.checked = checked;
-  // Publish ctx's program args to the `args` builtin (builtins.ts's module
-  // table has no ctx access) — both runners' boundary is exec, so a
-  // REPL-line and a one-shot run report the same args.
-  setProgramArgs(ctx.args);
   // Bind builtins this program references that the env lacks yet (a later
   // REPL line can use a previously-unreferenced builtin; the checker's
   // no-shadowing rule keeps user bindings off builtin names, so seeding
-  // never overwrites anything).
-  seedBuiltins(ctx.env, builtinRefs(prog, ctx.checked.stamps));
+  // never overwrites anything). ctx.args seeds the run-scoped `args`
+  // builtin. CPS natives seed here too — their impls live in this module,
+  // so builtins.ts's seedBuiltins cannot bind them.
+  const refs = builtinRefs(prog, ctx.checked.stamps);
+  seedBuiltins(ctx.env, refs, ctx.args);
+  for (const name of NATIVE_BUILTINS)
+    if (refs.has(name) && !ctx.env.vars.has(name))
+      ctx.env.vars.set(name, {tag: "native", fn: NATIVE_IMPLS[name]});
   // One conversion, one term, one runTop drive: items chain inside the term,
   // so an interp-resumed effect continues into the next item. Item binds
   // land in ctx.env (the bind nodes' `top` flag routes item-chain binds to
