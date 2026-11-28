@@ -1,7 +1,7 @@
 {
-  // every rule at "error" except cycles: the compiler's eval⇄builtins,
-  // and parser→types→analysis cycles are deliberate
-  // (runtime-only, entry-order safe — see AGENTS.md "Key design decisions")
+  // every rule at "error", including cycles: the module graph is acyclic
+  // (runtime and type-only edges alike — see AGENTS.md "Acyclic module
+  // graph"), enforced here as well as by local/no-import-cycles
   "rules": {
     "files": "error",
     "dependencies": "error",
@@ -19,7 +19,7 @@
     "duplicates": "error",
     "catalog": "error",
     "catalogReferences": "error",
-    "cycles": "off"
+    "cycles": "error"
   },
   // entry files too (cli.ts, extension.ts, scripts) — exports must be
   // imported or tagged @public, not just reachable

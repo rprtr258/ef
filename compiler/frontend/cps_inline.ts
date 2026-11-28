@@ -74,7 +74,7 @@
 // per firing is bounded by the body size times that tree.
 
 import {assertNever} from "../assert.ts";
-import {RET} from "./cps.ts";
+import {RET} from "./cps_ir.ts";
 import type {CAtom, CFn, CIr, CPrim, CTerm} from "./cps_ir.ts";
 
 // Body-node budget for the small-body rule; ancestry cap for recursive

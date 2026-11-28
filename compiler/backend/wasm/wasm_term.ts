@@ -44,13 +44,13 @@
 
 import binaryen from "binaryen";
 import * as w from "./wasm_consts.ts";
-import {WasmError, _T, type ValueRef} from "./wasm_types.ts";
+import {WasmError, _T, type IndexRegistrar, type ValueRef} from "./wasm_types.ts";
 import {BUILTINS} from "../../frontend/analysis.ts";
 import {OP_ADD, OP_DIV, OP_EQ, OP_GE, OP_GT, OP_LE, OP_LT, OP_MUL, OP_NE, OP_NEG, OP_NOT, OP_REM, OP_SUB} from "../../ops.ts";
 import {mapLikeFrameWords, numSig} from "./wasm_tables.ts";
 import {type CIr, type CTerm, type CAtom, type CPrim, type CFn} from "../../frontend/cps_ir.ts";
 import {Buf, Fn, anyref, constF64, emitStrCat, f32, f64, i32, i64, newFn, pushRef, retCell, slot, storeSlot, typed, unboxSlice, walkLoop} from "./wasm_body.ts";
-import {type Indices, type IndexRegistrar, register} from "./wasm_pipeline.ts";
+import {type Indices, register} from "./wasm_body.ts";
 import {type Emit, emitDispatch, emitCaseScan, selectBool, emitFail, i31of, makeRestThunk, hdlGet, CMP_OPS, emitCallClosure, emitDirectEntryCall, emitNumericEntryCall, rebox, boxShapeOf, planeLocal, reboxCallResult, tracePoint} from "./wasm_emit.ts";
 import {type Plan, type TLevel, type TScope, type LetkP, type DcallP, type CallP, letkP, hdlP, scopeP, dcallP, callP, entryLevel, thunkBase, analyzeEscapes} from "./wasm_plan.ts";
 
@@ -1024,7 +1024,7 @@ function emitTerm(wk: Walk, t: CTerm): void {
       b.refI31();
       // direct flag: the closure's entry ABI (T_DABI when the function
       // classified direct)
-      b.i32Const(wk.em.plan.cfnDirect[t.fun] === true ? 1 : 0);
+      b.i32Const(wk.em.plan.cfnDirect[t.fun] ? 1 : 0);
       b.refI31();
       // numeric entry: table index + signature tag (both 0 = boxed only)
       const num = wk.em.plan.numEntry[t.fun];
@@ -1699,7 +1699,7 @@ function mapTightDirect(em: Emit, fnAtom: CAtom, direct: {idx: number, fsize: nu
   const name = fnAtom.name;
   if (name !== "map" && name !== "each" && name !== "flatmap") return direct;
   const cbFun = p.argFun.get(0);
-  if (cbFun === undefined || em.plan.cfnPure[cbFun] !== true || em.plan.cfnDirect[cbFun] !== true) return direct;
+  if (cbFun === undefined || !em.plan.cfnPure[cbFun] || !em.plan.cfnDirect[cbFun]) return direct;
   return {idx: tightMapFn(em, name, devirtSt(em, {fun: cbFun})), fsize: direct.fsize};
 }
 

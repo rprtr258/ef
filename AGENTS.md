@@ -15,7 +15,8 @@ Hindley-Milner-flavoured type system with effect tracking.
   values), `builtin_table.ts` (the declarative builtin table — pure rows
   (name, kind, checker sig); leaf module), `builtins.ts` (runtime impls for
   those rows; a new builtin is one row in builtin_table.ts plus one impl
-  row here — and for fn/native/value kinds reachable from wasm code, a
+  row here — native-kind rows' CPS impls live in backend/interpreter/eval.ts
+  instead, and for fn/native/value kinds reachable from wasm code, a
   case in backend/wasm/wasm_module.ts's `emitBuiltins` switch, whose default throws
   `internal: builtin <name> not implemented`), `trace.ts` (the run-trace
   leaf module over env.ts: `RunTrace`/`showTrace` + `runTraced`, the host
@@ -29,7 +30,8 @@ Hindley-Milner-flavoured type system with effect tracking.
   eval.ts), shared
   unhandled-op gate; consumed by both backends and the frontends), `frontend/cps.ts` (CPS
   converter: checked AST → the shared CPS IR)), `frontend/cps_ir.ts` (the CPS IR node
-  set + the multi-shot ANF/freeze discipline comments; leaf module),
+  set, the reserved `RET` name, and the multi-shot ANF/freeze discipline
+  comments; leaf module),
   `frontend/cps_inline.ts` (cross-function inlining over the CPS IR —
   provenance, the splice rewrite, and CFn pruning; run by cps_opt.ts),
   `frontend/cps_opt.ts` (optimization passes applied as the final stage of CPS
@@ -55,7 +57,10 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
   lambda-type stamps land in `Checked.stamps` (keyed by ExprID), which
   `toCps(prog, checked.stamps)` consumes — the AST stays pure parse output),
 `frontend/lint/` (`index.ts`, one module per pass:
-  `unused_args.ts`, `derived_any.ts`), `prims.ts`, `assert.ts` (the
+  `unused_args.ts`, `derived_any.ts`), `prims.ts` (the type-shape universe:
+  the `Type` union shapes, `EffectSig`, the prim constants and shape
+  constructors — a leaf, so the builtin table and the parser hold types and
+  sigs with no runtime dependency on the checker), `assert.ts` (the
   `assertNever` exhaustive-switch guard — every switch over `Expr` ends in
   it, so a new node variant fails typecheck in each walker that forgets it),
   frontends `cli.ts`/`repl.ts`.
@@ -132,21 +137,29 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
    (performed ops with no matching handler in their subtree) for exec's
    fail-fast check.
 4. **`env.ts`** — runtime `Value`s, `Outcome`/`Cont` (CPS plumbing), runtime
-   `Env`, `globalEnv(refs?)` / `seedBuiltins(env, refs)` (operator natives
-   + builtin bindings, optionally scoped to referenced builtins), `show`.
+   `Env`, the operator closures (`OPS` — shared with the wasm host's
+   `ef_binop` import), `show`.
 5. **`builtins.ts`** — runtime impls for the declarative rows in
-   `builtin_table.ts` (kind-keyed impl records; `builtins()` derives fresh
-   per-program entries and throws at module init on a table row with no
-   impl row). Three kinds: `fn` (plain, lifted to a native), `native`
-   (CPS — calls ef closures: `map`/`each`/`flatmap`), `effect` (checker
+   `builtin_table.ts` (kind-keyed impl records, derived from the table at
+   module init; a table row with no impl row throws at module init) plus
+   the runtime-env seeding: `globalEnv(refs?)` / `seedBuiltins(env, refs,
+   args?)` (operator natives + builtin bindings, optionally scoped to
+   referenced builtins; `args` is the run's program args, closing into the
+   run-scoped rows). Three kinds: `fn` (plain, lifted to a native;
+   run-scoped rows like `args` construct their value per seeding —
+   `RUN_FNS`), `value`
+   (bound as the value itself — `PI`), `effect` (checker
    `sig` + default host interpretation for
-   `Read`/`Write`/`Println`/`Out`/`Exit`/`Wait`/`Random`). Operators
+   `Read`/`Write`/`Println`/`Out`/`Exit`/`Wait`/`Random`). The `native`
+   rows (`map`/`each`/`flatmap` — CPS, they call ef closures) have their
+   impls in eval.ts (item 10), the one module that can apply a closure.
+   Operators
    (`+ - * / % == neg` ...) stay in `env.ts`: the checker special-cases
    them structurally, and no honest type signature exists for them.
 6. **`frontend/analysis.ts`** — frontend analysis passes over a parsed program, a
    parser-types-only leaf module importable by both backends (module init
-   order is order-independent — see the eval⇄builtins note under
-   `eval.ts`): `BUILTINS`/`EFFECT_OPS` surface
+   order is order-independent — the graph is acyclic; see AGENTS.md's
+   "Acyclic module graph"): `BUILTINS`/`EFFECT_OPS` surface
    tables (static, sync enforced by `analysis.test.ts`), `performsAnyOp`,
    `collectEffectOps` (op discovery in wasm op-table order), `builtinRefs`
    (shadowing-correct builtin references; binding order mirrors the
@@ -161,7 +174,10 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
    header comment — operands computed before a possible suspension are
    let-bound before it, so continuation parameters and in-scope `let`
    bindings are exactly the frozen accs a resume must honor, while named
-   variables stay live in the shared, mutable frame. `$`-prefixed converter
+   variables stay live in the shared, mutable frame. `RET` — the reserved
+   function-body continuation name, bound by `apply` at call entry — lives
+   here, so the inliner splices bodies around it without importing the
+   converter. `$`-prefixed converter
    names can never collide with source identifiers.
 8. **`frontend/cps.ts`** — CPS conversion (checked AST → `frontend/cps_ir.ts` term): the one
    conversion both backends consume, so effect/resume/multi-shot semantics
@@ -216,11 +232,11 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
    host call — override or default — routes through trace.ts's `runTraced`,
    so an optional `RunTrace` collects one `{op, args, result}` event per
    host interpretation (the capability log parity.test.ts compares). The
-   eval⇄builtins import cycle is runtime-only on eval's side (`apply` is
-   called from builtin closures; unhandled effects read builtins.ts's
-   top-level `builtinInterps`, which is entry-order safe because it is
-   derived in the same module as the `builtins` array), so every module
-   initializes cleanly regardless of entry point. This module
+   module graph is acyclic: the CPS natives (`map`/`each`/`flatmap`) live
+   here as `NATIVE_IMPLS` — their only dependency is this module's `apply`,
+   and exec seeds the referenced ones into the runtime env beside
+   builtins.ts's seedBuiltins — and unhandled effects read builtins.ts's
+   top-level `builtinInterps`. This module
    also owns the REPL's one-line protocol the frontends share (`runLine`: prepare
    against ctx's accumulator, then exec) alongside `run`: `newCtx(interp?)`
    seeds state (empty runtime env), `exec(prog, ctx, checked)` evaluates an
@@ -240,9 +256,11 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
    elimination), in-process binaryen shrink pass. Split into strictly-layered
    sub-modules in the same directory (no import cycles; design doc at the top of
    `wasm.ts`): **`wasm_types.ts`** (GC shape types, Ctx, ValueRef/StaticDesc
-   leaf), **`wasm_tables.ts`** (signatures — dual call ABI T_KABI/T_DABI —
+   leaf, plus the phase-plan types — Discovery/Opt/IndexRegistrar/Layout),
+   **`wasm_tables.ts`** (signatures — dual call ABI T_KABI/T_DABI —
    host-import layout, binaryen module binding),
-   **`wasm_body.ts`** (Buf + Fn body-emission primitives),
+   **`wasm_body.ts`** (Buf + Fn body-emission primitives, the `Indices`
+   funcref-index plan and its `register` writer),
    **`wasm_pipeline.ts`** (discover/optimize/assignIndices/layoutStatics/
    buildModule + OPT_PASSES), **`wasm_term.ts`** (the IR-term emitters:
    per-node walks, the resume splice, case fns, direct/dual entries),
@@ -283,7 +301,8 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
   update `backend/interpreter/index.test.ts` to match. Self-checks there must stay green.
 - **The single builtins table.** A new builtin is one row in
   `builtin_table.ts` (declarative: name, kind, checker sig) plus one impl
-  row in `builtins.ts`; never seed it ad hoc into `checkProgram` or
+  row in `builtins.ts` (native-kind rows: in `backend/interpreter/eval.ts`);
+  never seed it ad hoc into `checkProgram` or
   `globalEnv`.
 
 ## When the language changes
@@ -359,8 +378,13 @@ the README's opening, and compiler-internal changes update
 - **Bracket literals.** Homogeneous → array; heterogeneous → tuple (named
   fields, `.x`/`.0` access, destructuring). `list` is the variadic array
   constructor.
-- **Fresh builtins per program.** `builtins()` returns a fresh array per
-  call; polymorphic thunks/closures are never shared between programs.
+- **Acyclic module graph.** No import cycles, runtime or type-only —
+  enforced by `local/no-import-cycles` (eslint) and knip's
+  `cycles` check. Shared pieces live in leaves: type shapes in `prims.ts`,
+  `RET` in `cps_ir.ts`, the wasm phase-plan types in `wasm_types.ts`/
+  `wasm_body.ts`; the CPS natives (`map`/`each`/`flatmap`) live in
+  `backend/interpreter/eval.ts` — their only dependency is its `apply` —
+  so `builtins.ts` stays importable without the interpreter.
 - **Injectable effect interpretation.** `runTop`/`run`/`newCtx` accept an
   `EffectInterp` override checked before the builtin defaults; the defaults
   (fs, console, busy-wait, `Math.random`) live in `builtins.ts`.

@@ -5,7 +5,7 @@ import {
   TI32, TI64, TU8, TU32, TU64, TF32, TF64, TSTR, TBOOL, TUNIT, TANY, TTYPE,
   rowOf, tArr, tTup, tFun,
 } from "../prims.ts";
-import type {EffectSig} from "./types.ts";
+import type {EffectSig} from "../prims.ts";
 import {KEYWORDS, lex, ParseError, type Loc, type LocRange, type Tok} from "./lexer.ts";
 import {assertNever} from "../assert.ts";
 import {OP_NEG, OP_NOT} from "../ops.ts";

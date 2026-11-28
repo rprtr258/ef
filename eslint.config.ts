@@ -3,8 +3,7 @@ import {defineConfig} from "eslint/config";
 import tseslint from "typescript-eslint";
 import stylistic from "@stylistic/eslint-plugin";
 import importPlugin from "eslint-plugin-import";
-import {noUnusedClassMembers} from "./eslint/rules/no-unused-class-members.ts";
-import {commentHygiene, mdParser} from "./eslint/rules/comment-hygiene.ts";
+import personal, {mdParser} from "@rprtr258/eslint-rules";
 
 export default defineConfig([
   {
@@ -28,11 +27,14 @@ export default defineConfig([
     plugins: {
       "@stylistic": stylistic,
       import: importPlugin,
-      local: {rules: {"no-unused-class-members": noUnusedClassMembers, "comment-hygiene": commentHygiene}},
+      "@rprtr258": personal,
     },
     rules: {
-      "local/no-unused-class-members": "error",
-      "local/comment-hygiene": "error",
+      "@rprtr258/no-unused-class-members": "error",
+      "@rprtr258/comment-hygiene": "error",
+      "@rprtr258/no-boolean-literal-compare": "error",
+      "@rprtr258/no-restating-comments": "error",
+      "@rprtr258/no-import-cycles": "error",
       "eqeqeq": ["error", "always"],
       "object-curly-spacing": ["error", "never"],
       "semi": ["error", "always"],
@@ -92,8 +94,8 @@ export default defineConfig([
   {
     files: ["**/*.md"],
     ignores: ["plans/**"],
-    plugins: {local: {rules: {"comment-hygiene": commentHygiene}}},
+    plugins: {"@rprtr258": personal},
     languageOptions: {parser: mdParser},
-    rules: {"local/comment-hygiene": ["error", {prose: true}]},
+    rules: {"@rprtr258/comment-hygiene": ["error", {prose: true}]},
   },
 ]);

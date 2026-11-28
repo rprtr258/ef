@@ -1,10 +1,9 @@
 import {showT} from "./frontend/type_display.ts";
 import {type FunT} from "./frontend/unify.ts";
 import type {CIr} from "./frontend/cps_ir.ts";
-import {builtins} from "./builtins.ts";
 import {
   OP_ADD, OP_SUB, OP_MUL, OP_REM,
-  OP_EQ, OP_NE, OP_LT, OP_GT, OP_LE, OP_GE, OP_NEG, OP_NOT,
+  OP_EQ, OP_NE, OP_LT, OP_GT, OP_LE, OP_GE,
 } from "./ops.ts";
 
 // --- Values (runtime) ---
@@ -73,10 +72,6 @@ export const mkTup = (elems: Value[]): Tup => ({tag: "tup", elems});
 // Downcast for `[T]`-typed sites (builtins, destructuring) — the checker
 // guarantees the value is a slice.
 export const asSlice = (v: Value): Slice => v as Slice;
-
-function lift(fn: (...a: Value[]) => Value): Native {
-  return {tag: "native", fn: (args, k) => k(fn(...args))};
-}
 
 // Width dispatch for the interpreter's operator natives: i64/u64 values are
 // BigInt, every other width a JS number — the operator computes on the
@@ -180,18 +175,9 @@ export class Env {
   }
 }
 
-// The runtime value for one non-effect builtin: `kind: "value"` binds as
-// the value itself (PI), `kind: "fn"` lifts to a CPS native, `kind:
-// "native"` is already CPS — so runtime binding matches the checker, which
-// binds every non-effect builtin by its `t`.
-function builtinValue(b: Exclude<(typeof builtins)[number], {kind: "effect"}>): Value {
-  if (b.kind === "value") return b.fn;
-  return b.kind === "fn" ? lift(b.fn) : {tag: "native", fn: b.fn};
-}
-
-// The arithmetic/comparison operators as data: globalEnv lifts them into
-// the runtime env, and the wasm host's ef_binop import calls the same
-// closures, so an operator reached as a value (a checker-unstamped site —
+// The arithmetic/comparison operators as data: builtins.ts's globalEnv lifts
+// them into the runtime env, and the wasm host's ef_binop import calls the
+// same closures, so an operator reached as a value (a checker-unstamped site —
 // string `+`, string comparisons) has identical semantics in both
 // backends. (==/!= stay out of the wasm route: the wasm $eq helper
 // content-compares boxed strings, which JS `===` on Values cannot see.)
@@ -213,30 +199,3 @@ export const OPS: [string, (a: Value, b: Value) => Value][] = [
   [OP_LE, (a, b) => eitherBig(a, b) ? asBig(a) <= asBig(b) : num(a) <= num(b)],
   [OP_GE, (a, b) => eitherBig(a, b) ? asBig(a) >= asBig(b) : num(a) >= num(b)],
 ];
-
-export function globalEnv(refs?: Set<string>): Env {
-  const g = new Env(null);
-  for (const [s, f] of OPS) g.vars.set(s, lift(f));
-  g.vars.set(OP_NEG, lift(a => typeof a === "bigint" ? -a : -num(a)));
-  g.vars.set(OP_NOT, lift(a => a === false || a === null));
-  // Named builtins and their impls come from the one table in builtins.ts.
-  // With `refs`, only referenced builtins bind — exec seeds missing ones
-  // incrementally per call, matching the wasm module's tree-shaken builtin
-  // table; without, all bind.
-  for (const b of builtins) {
-    if (b.kind === "effect" || (refs !== undefined && !refs.has(b.name))) continue;
-    g.vars.set(b.name, builtinValue(b));
-  }
-  return g;
-}
-
-// seedBuiltins: bind builtin names in `refs` that `env` doesn't define yet.
-// exec calls this per program/REPL line so a later line can reference a
-// builtin no earlier line used; existing bindings are never overwritten (a
-// user `let` shadows the builtin for its whole lifetime).
-export function seedBuiltins(env: Env, refs: Set<string>): void {
-  for (const b of builtins) {
-    if (b.kind === "effect" || !refs.has(b.name) || env.vars.has(b.name)) continue;
-    env.vars.set(b.name, builtinValue(b));
-  }
-}

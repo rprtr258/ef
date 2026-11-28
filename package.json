@@ -21,6 +21,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@rprtr258/eslint-rules": "github:rprtr258/eslint-rules",
     "@stylistic/eslint-plugin": "^5.10.0",
     "@types/bun": "latest",
     "eslint": "^10.16.0",

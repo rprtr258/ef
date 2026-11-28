@@ -565,7 +565,6 @@ test("+ is overloaded: numeric arithmetic or string concatenation", () => {
   expect(typeOf(`1 + 2`)).toBe("i64");
   expect(typeOf(`1 + 2.5`)).toBe("f64");
   expect(show(run(`1 + 2`))).toBe("3");
-  // string + string.
   expect(typeOf(`"a" + "b"`)).toBe("string");
   expect(show(run(`"foo" + "bar"`))).toBe("\"foobar\"");
   expect(show(run(`"" + "x"`))).toBe("\"x\"");

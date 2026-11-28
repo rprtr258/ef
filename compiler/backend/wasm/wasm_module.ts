@@ -5,9 +5,9 @@
 import {BUILTINS} from "../../frontend/analysis.ts";
 import {OP_ADD, OP_EQ, OP_GE, OP_GT, OP_LE, OP_LT, OP_NE, OP_NOT} from "../../ops.ts";
 import {OPS} from "../../env.ts";
-import {_T, WasmError} from "./wasm_types.ts";
+import {_T, WasmError, type IndexRegistrar, type Opt} from "./wasm_types.ts";
 import {Buf, Fn, allocArrBlk, anyref, boxArr, constF64, elemAddr, elemAddrOff, f64, fnLoop, i32, i64, newFn, pushRef, slot, slotF64, typed, unboxArr, unboxSlice} from "./wasm_body.ts";
-import {type Indices, type IndexRegistrar, type Opt, register} from "./wasm_pipeline.ts";
+import {type Indices, register} from "./wasm_body.ts";
 import {type Emit, emitCallClosure, emitDirectEntryCall, emitDispatch, emitFail, i31of, ladderBody, makeRestThunk, rebox, selectBool, NUM64_ARMS} from "./wasm_emit.ts";
 import * as w from "./wasm_consts.ts";
 

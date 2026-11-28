@@ -1,7 +1,7 @@
 import type {Expr, ExprID, Program, TypeTok} from "./parser";
 import {BUILTINS, BUILTIN_TABLE} from "../builtin_table.ts";
 import {ARITH_OPS, CMP_OPS, EQ_OPS, OP_ADD, OP_DIV, OP_NEG, OP_NOT} from "../ops.ts";
-import {TANY, TBOOL, TFLOAT, TINT, TUNIT, TSTR, rowOf, tArr, tFun, tTup} from "../prims.ts";
+import {TANY, TBOOL, TFLOAT, TINT, TUNIT, TSTR, rowOf, tArr, tFun, tTup, type EffectSig} from "../prims.ts";
 import {showT, TypeError_} from "./type_display.ts";
 import {
   FLOAT_NAMES, INT_NAMES, NUMERIC_NAMES, widthOf,
@@ -33,15 +33,10 @@ import {exprChildren, type BinderKinds} from "./walk.ts";
 // Effect declaration: parameter types + the type the resumed continuation
 // yields. Parser-produced sigs may leave parameters unannotated (`null`) —
 // the checker replaces those with fresh variables when registering the
-// effect (builtins' sigs are always concrete).
-export type EffectSig = {
-  params: (Type | null)[],
-  ret: Type,
-  // Display-only param names (LSP hover): parser sigs keep the source names,
-  // builtin sigs name theirs. Rendered as `name: type` per position; absent
-  // names render the bare type as before.
-  names?: string[],
-};
+// effect (builtins' sigs are always concrete). The shape itself lives in
+// prims.ts (the type-shape leaf); re-exported here for the checker's
+// consumers.
+export type {EffectSig} from "../prims.ts";
 
 // Names no binding may take: BUILTINS is the shared list of everything an
 // ef program can name — operators (structural, not env-seeded) plus

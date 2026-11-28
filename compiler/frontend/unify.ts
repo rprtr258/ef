@@ -1,70 +1,24 @@
-// unify: the type-system core — the `Type` union and its shapes, the
-// unifier (union-find over type/effect variables, untyped-literal num
-// flexing, speculative checkpoint/restore), and HM generalization over the
-// checker `Env`. A leaf over prims.ts: the shape constructors (tArr/tFun/
-// tTup) and the prim constants live there, and prims imports only this
-// module's type shapes (type-only, erased at runtime). Failure paths render
-// types and throw through type_display.ts (showT/TypeError_) — a leaf that
-// imports this module's shapes type-only, so the runtime edge is one-way
-// (unify → type_display).
+// unify: the type-system core — the unifier (union-find over type/effect
+// variables, untyped-literal num flexing, speculative checkpoint/restore),
+// and HM generalization over the checker `Env`. A leaf over prims.ts: the
+// `Type` union shapes, the shape constructors (tArr/tFun/tTup) and the prim
+// constants all live there. Failure paths render types and throw through
+// type_display.ts (showT/TypeError_) — a leaf that imports the shapes
+// type-only, so the runtime edge is one-way (unify → type_display).
 import {rowOf, tArr, tFun, tTup, TANY} from "../prims.ts";
 import {showT, TypeError_} from "./type_display.ts";
 
-export type Type = Prim | ArrT | TupT | FunT | Var | AnyT;
-
-export type NumName = "u8" | "i32" | "i64" | "u32" | "u64" | "f32" | "f64" | "int" | "float";
-
-export type Prim = { tag: "prim", name: NumName | "string" | "bool" | "unit" | "type" };
-// "int" / "float" are the untyped numeric-literal types (produced only by
-// num literals): `1` accepts any numeric context and defaults to i64, `1.5`
-// any float context and defaults to f64. They are not writable in source.
-export const INT_NAMES = new Set<NumName>(["u8", "i32", "i64", "u32", "u64"]);
-export const FLOAT_NAMES = new Set<NumName>(["f32", "f64"]);
-export const NUMERIC_NAMES = new Set<NumName>([...INT_NAMES, ...FLOAT_NAMES, "int", "float"]);
-
-export type ArrT = { tag: "arr", elem: Type };
-// Tuples: a fixed-arity record. `name` is null for unnamed fields (`[int, float]`)
-// or a label for named fields (`[x: float, y: float]`). Names are structural only
-// for field access; unification compares arity + positional types, not names.
-
-export type TupField = { name: string | null, type: Type };
-
-export type TupT = { tag: "tup", fields: TupField[] };
-// Effect rows: performed op names plus possibly-unbound effect variables (a
-// call to a callee whose row is still unresolved propagates that variable
-// into the ambient row, so polymorphic callers stay effect-tracked), with a
-// wholly-unbound row standing for row polymorphism. Effect variables unify
-// by union-find; a wholly-unbound row unifies with a concrete row by binding
-// to it; two concrete rows check by subset — the second row (the value's)
-// must be covered by the first row (the context's), with the context's
-// variables absorbing the value's unmatched ops. This lets higher-order
-// builtins be effect-polymorphic:
-// `map : ((a) -> b ! e, [a]) -> [b] ! e` for a fresh `e`.
-
-export type EffVar = { tag: "effvar", id: number };
-// The effect row of a function type: performed op names (`ops`) plus
-// possibly-unbound effect variables (`vars` — unknown effects riding along,
-// e.g. from an unannotated HOF parameter). A wholly-unbound row — `map`'s
-// `e` in `((a) -> b ! e, [a]) -> [b] ! e` above — is a row with empty `ops`
-// and a single fresh variable in `vars`. Constructed via prims.ts's rowOf
-// (a leaf, like tFun — the builtin table and the parser build rows without
-// a runtime dependency on this module).
-
-export type Effs = { ops: Set<string>, vars: Set<EffVar> };
-
-export type FunT = { tag: "fun", params: Type[], ret: Type, effs: Effs,
-  // Suspension markers discovered during checking — data, not constraints.
-  // `contCall`: the FunT is a resume binder's type; invoking it re-enters
-  // captured CPS machinery and can suspend (multi-shot). `anyTaint`: an
-  // `any` unified into this position (unify is a no-op for `any`, so the
-  // row alone cannot vouch for purity). Both force sites typed by this
-  // FunT to stay suspending.
-  contCall?: true,
-  anyTaint?: true,
-};
-export type Var = { tag: "var", id: number };
-
-export type AnyT = { tag: "any" };
+// The type-shape universe is owned by prims.ts (the leaf that also holds the
+// prim constants and the shape constructors); re-exported here so checker
+// consumers keep one import address for the type system.
+export type {
+  Effs, FunT, NumName, Prim, TupField, TupT, Type, Var,
+} from "../prims.ts";
+export {FLOAT_NAMES, INT_NAMES, NUMERIC_NAMES} from "../prims.ts";
+import {
+  FLOAT_NAMES, INT_NAMES, NUMERIC_NAMES, type EffVar, type Effs, type NumName,
+  type Prim, type Type, type Var,
+} from "../prims.ts";
 
 // The numeric width of a resolved type: concrete widths as-is, untyped
 // int/float num types lowered to their defaults (int → i64, float → f64 —
