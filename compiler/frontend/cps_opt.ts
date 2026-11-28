@@ -61,6 +61,7 @@ import {assertNever} from "../assert.ts";
 import {TRAPPING_OPS} from "../ops.ts";
 import {inlineCallees, pruneFns} from "./cps_inline.ts";
 import type {CAtom, CIr, CPrim, CTerm} from "./cps_ir.ts";
+import {mapPrimAtoms, rewriteChildren} from "./cps_walk.ts";
 
 const isTemp = (name: string): boolean => name.startsWith("$");
 
@@ -83,32 +84,6 @@ function mapAtoms(t: CTerm, f: (a: CAtom) => CAtom): void {
         t.freeze = t.freeze.map(fr => ({name: fr.name, val: f(fr.val)}));
       return;
     case "handle": case "mkfn": case "scope": return;
-    default: assertNever(t);
-  }
-}
-
-function mapPrimAtoms(p: CPrim, f: (a: CAtom) => CAtom): void {
-  switch (p.t) {
-    case "op": case "arr": p.args = p.args.map(f); return;
-    case "as": p.arg = f(p.arg); return;
-    case "field": p.obj = f(p.obj); return;
-    default: assertNever(p);
-  }
-}
-
-function rewriteChildren(t: CTerm, rw: (c: CTerm) => CTerm): void {
-  switch (t.t) {
-    case "letk": t.body = rw(t.body); t.rest = rw(t.rest); return;
-    case "let": case "bind": case "mkfn": case "dlet": case "assign": case "scope":
-      t.rest = rw(t.rest); return;
-    case "dcall": t.rest = rw(t.rest); return;
-    case "if": t.a = rw(t.a); t.b = rw(t.b); return;
-    case "handle":
-      t.body = rw(t.body);
-      for (const c of t.cases)
-        c.body = rw(c.body);
-      return;
-    case "call": case "perform": case "jump": case "halt": case "dret": return;
     default: assertNever(t);
   }
 }

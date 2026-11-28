@@ -19,6 +19,7 @@
 import type {Expr, ExprID, Program} from "./parser.ts";
 import type {CAtom, CCase, CFn, CIr, CPrim, CTerm} from "./cps_ir.ts";
 import {RET} from "./cps_ir.ts";
+import {freeVars} from "./cps_walk.ts";
 import {optimizeCps} from "./cps_opt.ts";
 import type {NodeStamps} from "../stamps.ts";
 import {BUILTIN_NAMES} from "./analysis.ts";
@@ -387,92 +388,4 @@ export function toCps(prog: Program, stamps: readonly (NodeStamps | undefined)[]
   // of toCps (interpreter, wasm backend) sees the same optimized term, and
   // none of them knows the passes exist.
   return optimizeCps({funcs: c.funcs, term: program(c)});
-}
-
-// Free value variables of a term (wasm's captured-frame-slot set; the
-// closure interpreter just uses env chains). Continuation names count as
-// bound only where the runtime binds them: letk names, `$ret`, handle
-// ret/exit, case params/resumes.
-function freeVars(t: CTerm, bound: Set<string>): string[] {
-  const free = new Set<string>();
-  const walk = (t: CTerm, bound: Set<string>): void => {
-    // Defined inside walk so they see THIS term's bound set, not the
-    // initial one.
-    const atom = (a: CAtom): void => {
-      if (a.t === "var" && !bound.has(a.name)) free.add(a.name);
-    };
-    const withB = (names: string[]): Set<string> => {
-      const b = new Set(bound);
-      for (const nm of names) b.add(nm);
-      return b;
-    };
-    switch (t.t) {
-      case "letk":
-        walk(t.body, withB([t.name, t.param]));
-        walk(t.rest, withB([t.name]));
-        return;
-      case "let":
-        for (const a of t.rhs.t === "op" ? t.rhs.args : t.rhs.t === "arr" ? t.rhs.args : [t.rhs.t === "as" ? t.rhs.arg : t.rhs.obj])
-          atom(a);
-        walk(t.rest, withB([t.name]));
-        return;
-      case "bind":
-        atom(t.val);
-        walk(t.rest, withB([t.name]));
-        return;
-      case "mkfn":
-        walk(t.rest, withB([t.name]));
-        return;
-      case "call":
-        atom(t.fn);
-        for (const a of t.args) atom(a);
-        atom(t.k);
-        return;
-      case "dcall":
-        atom(t.fn);
-        for (const a of t.args) atom(a);
-        walk(t.rest, withB([t.name]));
-        return;
-      case "dret":
-        atom(t.v);
-        return;
-      case "perform":
-        for (const a of t.args) atom(a);
-        atom(t.k);
-        return;
-      case "handle": {
-        walk(t.body, withB([t.ret]));
-        for (const c of t.cases)
-          walk(c.body, withB([t.exit, c.resume, ...c.params]));
-        return;
-      }
-      case "if":
-        atom(t.c);
-        walk(t.a, bound);
-        walk(t.b, bound);
-        return;
-      case "scope":
-        walk(t.rest, bound);
-        return;
-      case "dlet":
-        atom(t.val);
-        walk(t.rest, withB(t.fields));
-        return;
-      case "assign":
-        atom(t.val);
-        walk(t.rest, bound);
-        return;
-      case "jump":
-        atom(t.k);
-        atom(t.arg);
-        return;
-      case "halt":
-        atom(t.v);
-        return;
-      default:
-        assertNever(t);
-    }
-  };
-  walk(t, bound);
-  return [...free];
 }
