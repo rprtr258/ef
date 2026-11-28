@@ -5,7 +5,8 @@
 // the wasm tree-shake relies on.
 import {describe, expect, test} from "bun:test";
 import {parseProgram} from "./parser.ts";
-import {globalEnv, IMPL_KEYS, builtinParamNames} from "../builtins.ts";
+import {globalEnv, IMPL_KEYS} from "../builtins.ts";
+import {builtinParamNames} from "../builtin_table.ts";
 import {NATIVE_IMPLS} from "../backend/interpreter/eval.ts";
 import {BUILTIN_TABLE} from "../builtin_table.ts";
 import {newUnifier} from "./unify.ts";

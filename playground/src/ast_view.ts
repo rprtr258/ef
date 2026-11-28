@@ -3,7 +3,7 @@
 // stamps — so ill-typed files still print. Type annotations and alias/effect
 // signatures render through the checker's showT.
 import {parseProgram, type ExprID, type Program} from "compiler/frontend/parser.ts";
-import {showT} from "compiler/frontend/type_display.ts";
+import {showEffNames, showT} from "compiler/frontend/type_display.ts";
 import {type Type} from "compiler/frontend/unify.ts";
 import {assertNever} from "compiler/assert.ts";
 
@@ -45,7 +45,7 @@ function expr(prog: Program, id: ExprID, ind: number): string {
     case "lambda": {
       const ps = e.params.map(p => `${p.name}${ty(p.typ)}`).join(", ");
       const ret = e.retTyp !== null
-        ? ` : ${showT(e.retTyp)}${e.retEffs !== null && e.retEffs.size > 0 ? " ! { " + [...e.retEffs].join(", ") + " }" : ""}`
+        ? ` : ${showT(e.retTyp)}${e.retEffs !== null && e.retEffs.size > 0 ? " ! { " + showEffNames(e.retEffs) + " }" : ""}`
         : "";
       return pad + `(lambda (${ps})${ret}\n${kid(e.body)}\n${pad})`;
     }

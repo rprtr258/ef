@@ -101,6 +101,20 @@ export function showEffRow(row: Effs, effStr: (v: { id: number }) => string): st
   return [...vars, ...ops].join(", ");
 }
 
+// Concrete-only effect rows — the residual top-level unhandled set
+// (Checked.unhandled) the entrypoint lines print. Same canonical order as
+// showEffRow's concrete members: sorted op names.
+export function showEffNames(ops: Iterable<string>): string {
+  return [...ops].sort().join(", ");
+}
+
+// The 1-based position an error blames, if it carries one — ParseError's
+// token start or TypeError_'s located expression. The one extraction both
+// frontends share (showErr's located message, the LSP's diagnostic range).
+export function errPos(err: unknown): Loc | undefined {
+  return err instanceof ParseError ? err.pos : err instanceof TypeError_ ? err.pos : undefined;
+}
+
 // Render an error for the line-oriented frontends (REPL, CLI): ef errors
 // carry a structured 1-based pos (ParseError's token start, TypeError_'s
 // located expression) — when the source text is supplied the offending line
@@ -109,7 +123,7 @@ export function showEffRow(row: Effs, effStr: (v: { id: number }) => string): st
 // out.
 export function showErr(err: unknown, src?: string): string {
   const msg = err instanceof Error ? err.message : String(err);
-  const pos = err instanceof ParseError ? err.pos : err instanceof TypeError_ ? err.pos : undefined;
+  const pos = errPos(err);
   if (pos === undefined) return msg;
   const head = `at line ${pos.line}, col ${pos.col}: ${msg}`;
   if (src === undefined) return head;

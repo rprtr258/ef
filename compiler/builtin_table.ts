@@ -140,3 +140,12 @@ export const BUILTINS: {name: string, params: number}[] = [
 // after them.
 export const EFFECT_OPS: string[] =
   BUILTIN_TABLE.filter(d => d.kind === "effect").map(d => d.name);
+
+// Display-only param names for a builtin fn (LSP hover), read off the
+// declarative rows so every kind resolves — including the natives whose
+// impls live in eval.ts. Adding a builtin stays a one-entry change here;
+// this is just the name → names lookup. Value/effect rows have no `pnames`.
+export function builtinParamNames(name: string): string[] | undefined {
+  const d = BUILTIN_TABLE.find(d => d.name === name);
+  return d !== undefined && "pnames" in d ? d.pnames : undefined;
+}

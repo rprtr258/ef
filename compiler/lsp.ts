@@ -32,13 +32,13 @@ import {
   type SemanticTokensParams,
 } from "vscode-languageserver/node";
 import {parseProgram, type Alias, type ExprID, type Program, type TypeTok} from "./frontend/parser.ts";
-import {showT, TypeError_} from "./frontend/type_display.ts";
+import {errPos, showT} from "./frontend/type_display.ts";
 import {type Unifier, uniDeepRes, envLookup, envLookupResolved} from "./frontend/unify.ts";
 import {tFun, TANY, rowOf} from "./prims.ts";
 import type {Checked, EffectSig} from "./frontend/types.ts";
 import {prepare, prepareStaged} from "./frontend/pipeline.ts";
-import {lintProgram} from "./frontend/lint/index.ts";
-import {builtinParamNames} from "./builtins.ts";
+import {lintProgram, lintMessage} from "./frontend/lint/index.ts";
+import {builtinParamNames} from "./builtin_table.ts";
 import {forEachBinder} from "./frontend/walk.ts";
 import {ParseError, type Loc} from "./frontend/lexer.ts";
 
@@ -48,7 +48,7 @@ import {ParseError, type Loc} from "./frontend/lexer.ts";
 // anchor for "somewhere in this document".
 function diagnosticOf(err: unknown): Diagnostic {
   const msg = err instanceof Error ? err.message : String(err);
-  const p = err instanceof ParseError ? err.pos : err instanceof TypeError_ ? err.pos : undefined;
+  const p = errPos(err);
   const start = {line: (p?.line ?? 1) - 1, character: (p?.col ?? 1) - 1};
   const end = err instanceof ParseError
     ? {line: err.end.line - 1, character: err.end.col - 1}
@@ -106,9 +106,7 @@ function lintDiags(prog: Program, checked: Checked): Diagnostic[] {
       : bs.find((x) => x.pos.line === pos.line && x.pos.col === pos.col);
     const start = {line: (pos?.line ?? 1) - 1, character: (pos?.col ?? 1) - 1};
     const end = b === undefined ? start : {line: start.line, character: start.character + b.len};
-    const message = i.rule === "unused-arg"
-      ? `${i.who} has unused argument ${i.argname}`
-      : `${i.who} is inferred as ${i.ty} (contains \`any\`); add an explicit annotation to silence`;
+    const message = lintMessage(i);
     return {severity: DiagnosticSeverity.Warning, range: {start, end}, message, source: "ef"};
   });
 }
