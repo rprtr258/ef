@@ -1,23 +1,14 @@
 #!/usr/bin/env bun
 // Benchmark timing over benchmarks/*.ef at the parity-test inputs, through
-// the CLI (run + runwasm), one measured repetition each.
+// the CLI (run + runwasm), one measured repetition each. The inputs are
+// bench_inputs.ts's table (the same one parity.test.ts asserts against).
 import {readdirSync} from "node:fs";
 import {join} from "node:path";
+import {BENCH_ARGS} from "../backend/bench_inputs.ts";
 
 const dir = process.argv[2] ?? "benchmarks";
 const cli = join(import.meta.dir, "../cli.ts");
 const root = process.cwd();
-
-// Parity-test inputs (parity.test.ts's BENCHMARKS table) — the bench-sized
-// defaults are far too slow for quick A/B passes.
-const INPUTS: Record<string, string[]> = {
-  "boy.ef": [], "countdown.ef": ["1000"], "fib.ef": [], "fib_recursive.ef": ["15"],
-  "forward.ef": [], "generator.ef": ["10"], "handler_sieve.ef": ["500"],
-  "handlers.ef": [], "iterator.ef": ["1000"], "loop.ef": ["100000"],
-  "nqueens.ef": ["6"], "parsing_dollars.ef": ["100"], "product_early.ef": ["100"],
-  "ray.ef": [], "resume_nontail.ef": ["50"], "sieve.ef": [],
-  "tree_explore.ef": ["8"], "triples.ef": ["50", "50"],
-};
 
 function time(args: string[]): number {
   const t0 = performance.now();
@@ -28,7 +19,7 @@ function time(args: string[]): number {
 
 for (const f of readdirSync(dir).sort()) {
   if (!f.endsWith(".ef")) continue;
-  const args = INPUTS[f] ?? [];
+  const args = BENCH_ARGS[f] ?? [];
   const path = join(dir, f);
   const tR = time(["run", path, ...args]);
   const tW = time(["runwasm", path, ...args]);

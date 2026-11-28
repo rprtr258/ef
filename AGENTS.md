@@ -83,6 +83,9 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
   optimization change must leave it bit-identical), stdout effects, exit
   codes and errors, plus exact expected output and a golden run trace per
   row (text snapshot, or a gzipped wantTraceFile golden for huge traces);
+  the benchmark rows' parity inputs are pinned to
+  `backend/bench_inputs.ts`'s BENCH_ARGS (the table
+  scripts/time_benchmarks.ts times through);
   `Exit!` sentinel +
   seeded `Random!` override; wasm.test.ts keeps only wasm-internal assertions —
   module structure, host imports, plan/slot annotations, ABI, host
