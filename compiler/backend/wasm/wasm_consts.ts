@@ -49,18 +49,35 @@ export const ANYREF = 0x6e, EQREF = 0x6d, I31REF = 0x6c;
 // $HDLCTX entries.
 export const K_RET = 0, K_HDL = 1, K_BND = 2;
 
+// ef_fail's first argument: which ops.ts trap constructor the host throws.
+// wasm_run.ts's ef_fail switch is exhaustive over these — a new code must
+// land in both tables; the parity suite pins every message text.
+export const FAIL_GET_OOB = 1;      // errIndexOOB("get", idx, len)
+export const FAIL_FIELD_OOB = 2;    // errIndexOOB("." + name, idx, len) — the named-field read
+export const FAIL_DIV_ZERO = 3;     // errDivByZero
+export const FAIL_INT_OVERFLOW = 4; // errIntOverflow (INT_MIN / -1)
+export const FAIL_SUB_OOB = 5;      // errSubRangeOOB(from, to, len)
+export const FAIL_SET_OOB = 6;      // errIndexOOB("set", idx, len)
+
+// Number-box shape ids — the _T struct type indices carrying one width's
+// payload (wasm_types.ts builds them in this order). Used by boxShapeOf,
+// the emit sites that box a raw width value, and STRUCT_FIELDS. u8 rides
+// $U32: its values are masked i32s, raw bits are width-agnostic.
+export const SHAPE_F64 = 0, SHAPE_I32 = 7, SHAPE_U32 = 8, SHAPE_I64 = 9,
+  SHAPE_U64 = 10, SHAPE_F32 = 11;
+
 // Type section indices — assemble() emits exactly this order: structs/
 // arrays 0..11 ($F64, $ELEMS, $STR, $ARR, $FRAME, $K, $CLO, $I32, $U32,
 // $I64, $U64, $F32), then func types 7..25. Shared shapes dedupe by
 // position: 7 () -> anyref (run + ef_args), 8 () -> (), 9 (i32, anyref) ->
-// anyref (ef_perform), 10 (i32, anyref, f64, f64) -> () (ef_fail), 11
+// anyref (ef_perform), 10 (i32, anyref, f64, f64, f64) -> () (ef_fail), 11
 // (anyref) -> anyref (ef_char/number/cos/sin), 12 (i32) -> anyref
 // (__mk_bool/__str_new/__arr_new), 13 (f64) -> anyref (fBox/__mk_num), 14
 // (anyref) -> i32 (fTruthy/__tag/__str_len/__arr_len), 15 (anyref, anyref)
-// -> anyref (fEq), 17 T_KABI ((ref null $FRAME), (ref null $K)) -> anyref, 18
-// T_III_I ((ref null $FRAME), anyref, (ref null $K)) -> anyref; 20..25 are
-// accessor/helper shapes named in assemble() (24/25: __mk_f32,
-// __f32/fF32of). 16 is unused (a retired helper slot).
+// -> anyref (fEq), 17 T_KABI ((ref null $FRAME), (ref null $K)) -> anyref,
+// 18 T_III_I ((ref null $FRAME), anyref, (ref null $K)) -> anyref; the
+// rest are accessor/helper shapes named in assemble() (T_MKF32/T_F32
+// among them; 16 unused).
 export const T_RUN = 7, T_PERFORM = 9, T_FAIL = 10, T_STRNUM = 11,
   T_BOX = 13, T_TRUTHY = 14, T_EQ = 15, T_KABI = 17,
   T_III_I = 18, T_NUM64 = 19, T_MKF32 = 24, T_F32 = 25, T_MKI32 = 26,

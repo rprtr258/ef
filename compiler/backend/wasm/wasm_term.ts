@@ -438,7 +438,7 @@ function emitFieldRead(wk: Walk, o: number, idx: number, name: string): number {
     b.i32Const(idx);
     b.num(w.LEU);
     b.if();
-    emitFail(wk.em, f, 2, wk.em.lay.strStatics.get(name) ?? null,
+    emitFail(wk.em, f, w.FAIL_FIELD_OOB, wk.em.lay.strStatics.get(name) ?? null,
       constF64(f, idx),
       () => { b.localGet(blk); b.refCast(1, true); b.arrayLen(); b.num(w.CONV_I32); },
       constF64(f, 0));
@@ -457,7 +457,7 @@ function emitFieldRead(wk: Walk, o: number, idx: number, name: string): number {
     b.i32Const(idx);
     b.num(w.LEU);
     b.if();
-    emitFail(wk.em, f, 2, wk.em.lay.strStatics.get(name) ?? null,
+    emitFail(wk.em, f, w.FAIL_FIELD_OOB, wk.em.lay.strStatics.get(name) ?? null,
       constF64(f, idx),
       () => { b.localGet(len); b.num(w.CONV_I32); },
       constF64(f, 0));
@@ -496,13 +496,13 @@ function emitAsPrim(wk: Walk, p: CPrim & {t: "as"}): number {
       const t = i64(f);
       b.localSet(t);
       b.localGet(t);
-      b.structNew(9);
+      b.structNew(w.SHAPE_I64);
     } else if (targetW === "u64") {
       // Same two's-complement i64 bits; the $U64 box unmasks them unsigned.
       const t = i64(f);
       b.localSet(t);
       b.localGet(t);
-      b.structNew(10);
+      b.structNew(w.SHAPE_U64);
     } else {
       b.num(w.I32_WRAP_I64);
       if (targetW === "u8") {
@@ -512,7 +512,7 @@ function emitAsPrim(wk: Walk, p: CPrim & {t: "as"}): number {
       const t = i32(f);
       b.localSet(t);
       b.localGet(t);
-      b.structNew(targetW === "i32" ? 7 : 8);
+      b.structNew(targetW === "i32" ? w.SHAPE_I32 : w.SHAPE_U32);
     }
   } else if (p.asKind === "boolnum") {
     // bool -> 0/1 boxed at the TARGET width (the interpreter's
@@ -715,7 +715,7 @@ function emitOpPrim(wk: Walk, p: CPrim & {t: "op"}, rawW?: string): void {
         b.localGet(y);
         b.num(isWide ? w.I64_EQZ : w.EQZ);
         b.if(0x40);
-        emitFail(em, f, 3, null, constF64(f, 0), constF64(f, 0), constF64(f, 0));
+        emitFail(em, f, w.FAIL_DIV_ZERO, null, constF64(f, 0), constF64(f, 0), constF64(f, 0));
         b.end();
         if (name === OP_DIV && (isI32 || isI64)) {
           b.localGet(y);
@@ -726,7 +726,7 @@ function emitOpPrim(wk: Walk, p: CPrim & {t: "op"}, rawW?: string): void {
           b.num(isWide ? w.I64_EQ : w.EQ);
           b.num(w.AND);
           b.if(0x40);
-          emitFail(em, f, 4, null, constF64(f, 0), constF64(f, 0), constF64(f, 0));
+          emitFail(em, f, w.FAIL_INT_OVERFLOW, null, constF64(f, 0), constF64(f, 0), constF64(f, 0));
           b.end();
         }
         b.localGet(x);

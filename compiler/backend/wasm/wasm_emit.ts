@@ -46,18 +46,19 @@ export type Emit = {
 };
 export const i31of = (b: Buf): void => { b.refCast(w.I31REF, false); b.i31Get(); };
 
-// Number-box shape by width name ($F64 is shape 0, the per-width boxes
-// 7..11). u8 rides the $U32 box — its values are masked i32s, so raw bits
-// are width-agnostic and the host's __u32 accessor reads them unchanged.
+// Number-box shape by width name ($F64 is SHAPE_F64, the per-width boxes
+// SHAPE_I32..SHAPE_F32). u8 rides the $U32 box — its values are masked i32s,
+// so raw bits are width-agnostic and the host's __u32 accessor reads them
+// unchanged.
 export function boxShapeOf(wkn: string): number {
   switch (wkn) {
-    case "u8": return 8;
-    case "i32": return 7;
-    case "u32": return 8;
-    case "i64": return 9;
-    case "u64": return 10;
-    case "f32": return 11;
-    default: return 0; // $F64
+    case "u8": return w.SHAPE_U32;
+    case "i32": return w.SHAPE_I32;
+    case "u32": return w.SHAPE_U32;
+    case "i64": return w.SHAPE_I64;
+    case "u64": return w.SHAPE_U64;
+    case "f32": return w.SHAPE_F32;
+    default: return w.SHAPE_F64; // $F64
   }
 }
 
