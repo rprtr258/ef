@@ -1,4 +1,4 @@
-import type {Expr, ExprID, Program, TypeTok} from "./parser";
+import type {Expr, ExprID, Program, TypeTok} from "./parser.ts";
 import {BUILTIN_TABLE} from "../builtin_table.ts";
 import {ARITH_OPS, CMP_OPS, EQ_OPS, OP_ADD, OP_DIV, OP_NEG, OP_NOT} from "../ops.ts";
 import {TANY, TBOOL, TFLOAT, TINT, TUNIT, TSTR, rowOf, tArr, tFun, tTup, type EffectSig} from "../prims.ts";
@@ -535,8 +535,9 @@ function inferNode(
       }
       if (ot.tag === "tup") {
         let idx: number | null = null;
-        if (/^[0-9]+$/.test(e.name)) {
-          idx = Number(e.name);
+        const n = fieldIndex(e.name);
+        if (n !== null) {
+          idx = n;
           if (idx < 0 || idx >= ot.fields.length)
             throw new TypeError_(`.${e.name} out of range for tuple of ${ot.fields.length}`);
         } else {

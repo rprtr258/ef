@@ -1537,11 +1537,7 @@ function directBuiltin(wk: Walk, fnAtom: CAtom): {idx: number, fsize: number} | 
   // builtins) — mapLikeFrameWords is the single table for these extras.
   return {idx, fsize: mapLikeFrameWords(name) + argcOf(name)};
   function argcOf(n: string): number {
-    switch (n) {
-      case "map": case "flatmap": return 2;
-      case "each": return 2;
-      default: return 0;
-    }
+    return n === "map" || n === "each" || n === "flatmap" ? 2 : 0;
   }
 }
 

@@ -389,8 +389,9 @@ export function numericEntries(
     if (si.devirt === undefined) continue;
     const c = cands.find(cc => cc.fun === si.devirt);
     if (c === undefined || out[c.fun] !== null) continue;
-    const rStamp = t.t === "dcall" ? t.norm : (t as {rstamp?: string}).rstamp;
-    const args = (t as {args: CAtom[]}).args;
+    if (t.t !== "call" && t.t !== "dcall") continue;
+    const rStamp = t.t === "call" ? t.rstamp : t.norm;
+    const args = t.args;
     if (rStamp !== c.r || args.length !== c.ws.length) continue;
     let ok = true;
     for (let k = 0; k < args.length; k++) {
