@@ -209,7 +209,7 @@ export function emitBuiltins(em: Emit): Fn[] {
         b.num(w.I64_GTU);
         b.num(w.OR);
         b.if();
-        emitFail(em, f, 5, null, () => {
+        emitFail(em, f, w.FAIL_SUB_OOB, null, () => {
           b.localGet(from64);
           b.num(w.CONV_F64_I64);
         }, () => {
@@ -453,7 +453,7 @@ export function emitBuiltins(em: Emit): Fn[] {
       case "get": {
         const blk = anyref(f), off = i32(f), len = i32(f), idx = i32(f);
         const idx64 = i64(f);
-        readIdx(idx64, idx, blk, off, len, 1);
+        readIdx(idx64, idx, blk, off, len, w.FAIL_GET_OOB);
         b.localGet(idx);
         b.i32Const(0);
         b.num(w.LTS); // idx < 0
@@ -462,7 +462,7 @@ export function emitBuiltins(em: Emit): Fn[] {
         b.num(w.GEU); // idx >= len (the view's length)
         b.num(w.OR);
         b.if();
-        emitFail(em, f, 1, null, () => {
+        emitFail(em, f, w.FAIL_GET_OOB, null, () => {
           b.localGet(idx64);
           b.num(w.CONV_F64_I64); // f64.convert_i64_s — the index as an f64
         }, () => {
@@ -477,7 +477,7 @@ export function emitBuiltins(em: Emit): Fn[] {
       case "set": {
         const xs = anyref(f), blk = anyref(f), off = i32(f), len = i32(f), idx = i32(f), v = anyref(f);
         const idx64 = i64(f);
-        readIdx(idx64, idx, blk, off, len, 6, xs);
+        readIdx(idx64, idx, blk, off, len, w.FAIL_SET_OOB, xs);
         slot(f, 2);
         b.localSet(v);
         // Strictly in-window write through the view: idx < 0 || idx >= len
@@ -490,7 +490,7 @@ export function emitBuiltins(em: Emit): Fn[] {
         b.num(w.GEU);
         b.num(w.OR);
         b.if();
-        emitFail(em, f, 6, null, () => {
+        emitFail(em, f, w.FAIL_SET_OOB, null, () => {
           b.localGet(idx64);
           b.num(w.CONV_F64_I64);
         }, () => {
@@ -724,8 +724,9 @@ function emitMapLike(em: Emit, f: Fn, name: string, cb?: {idx: number, fsize: nu
   b.callFn(loopEntry.idx, true);
 }
 
-// run (allocates the global frame, calls main with k = null) and the
-// 12 host accessors (JS cannot read GC fields directly). Appended after
+// run (allocates the global frame, calls main with k = null) and the host
+// accessors (JS cannot read GC fields directly; the full set is expNames in
+// wasm_pipeline.ts). Appended after
 // main; each registers through the registrar at its push position. mainFn
 // is the program-term function returned by emitMain.
 export function emitInits(em: Emit, mainFn: Fn): void {

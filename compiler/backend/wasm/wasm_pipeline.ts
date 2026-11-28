@@ -396,7 +396,7 @@ export function buildModule(m: binaryen.Module, o: Opt, lay: Layout, funcs: Fn[]
   m.addActiveElementSegment("t0", "e0",
     Array.from({length: total}, (_, i) => `f${i}`), m.i32.const(0));
   if (process.env["DBGEMIT"] === "1") console.error(m.emitText());
-  // exports: run + the 17 accessors — the last 19 functions (main + these)
+  // exports: run + the accessors (main + these are the last functions)
   const expNames = ["run", "__tag", "__num", "__str_len", "__str_get",
     "__arr_len", "__arr_get", "__mk_num", "__mk_f32", "__f32", "__mk_i32",
     "__mk_u32", "__i32", "__u32", "__mk_i64", "__mk_u64", "__i64", "__u64",

@@ -1,6 +1,6 @@
 // wasm_run.ts — host runtime for the WebAssembly backend: instantiates an
 // already-compiled module, rebuilds interpreter Values across the WasmGC
-// boundary through the module's 12 exported accessor functions (the accessor
+// boundary through the module's exported accessor functions (the accessor
 // ABI — see wasm.ts's module docstring), and implements the host imports,
 // including effects that reach the host with no matching handler
 // (builtins.ts's builtinEffectHosts, optionally overridden per-op through
@@ -12,6 +12,7 @@ import {builtinEffectHosts} from "../../builtins.ts";
 import type {EffectInterp} from "../../frontend/pipeline.ts";
 import {DBGTRACE, TRACE_SITES} from "./wasm_trace.ts";
 import {assertNever} from "../../assert.ts";
+import {FAIL_DIV_ZERO, FAIL_FIELD_OOB, FAIL_GET_OOB, FAIL_INT_OVERFLOW, FAIL_SET_OOB, FAIL_SUB_OOB} from "./wasm_consts.ts";
 import {errDivByZero, errIndexOOB, errIntOverflow, errSubRangeOOB, errUnhandled} from "../../ops.ts";
 import {runTraced, type RunTrace} from "../../trace.ts";
 
@@ -221,18 +222,19 @@ export function runModule(bytes: Uint8Array<ArrayBuffer>, ops: readonly string[]
     ef_binop: (op: number, a: unknown, bv: unknown) =>
       hostBox(ex(), OPS[op][1](hostUnbox(ex(), a), hostUnbox(ex(), bv))),
     ef_fail: (code: number, name: unknown, a: number, b: number, c: number) => {
-      // Codes select the ops.ts trap constructor — both runtimes throw the
+      // Code selects the ops.ts trap constructor — both runtimes throw the
       // same texts (parity by construction); c is the third number sub's
-      // message needs (from, to, len).
-      if (code === 1) throw new Error(errIndexOOB("get", a, b));
-      if (code === 5) throw new Error(errSubRangeOOB(a, b, c));
-      if (code === 6) throw new Error(errIndexOOB("set", a, b));
-      // The i32/u32 division guards (emitFail at the
-      // / and % sites) reuse this channel; codes 3/4 carry the interpreter's
-      // exact trap messages (eval.ts widthOp) for parity. Code 2 is the
-      // named field-access OOB (falls to the default template).
-      if (code === 3) throw new Error(errDivByZero());
-      if (code === 4) throw new Error(errIntOverflow());
+      // message needs (from, to, len). Exhaustive over wasm_consts's FAIL_*
+      // table: a code without a case here fails typecheck.
+      switch (code) {
+        case FAIL_GET_OOB: throw new Error(errIndexOOB("get", a, b));
+        case FAIL_SUB_OOB: throw new Error(errSubRangeOOB(a, b, c));
+        case FAIL_SET_OOB: throw new Error(errIndexOOB("set", a, b));
+        case FAIL_DIV_ZERO: throw new Error(errDivByZero());
+        case FAIL_INT_OVERFLOW: throw new Error(errIntOverflow());
+        case FAIL_FIELD_OOB: break; // the named-field template below
+        default: throw new Error(`internal: unknown fail code ${code}`);
+      }
       throw new Error(errIndexOOB("." + hostStr(ex(), name), a, b));
     },
     ef_trace: (site: number, val: number) => {
