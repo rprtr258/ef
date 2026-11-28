@@ -473,9 +473,9 @@ function treeShakeBuiltins(prog: Program, o: Opt): void {
 // prove non-performance); ef_fail stays live at this pass level — proving it
 // dead needs reachability analysis over the bounds checks in
 // get/len/head/tail/set AND the inline index/field-access bounds checks
-// (deferred to the helper-reachability pass — the binaryen shrink pass
-// performs the proof downstream for modules whose unreferenced code it can
-// see through, e.g. operator-only programs with no bounds checks left).
+// (the binaryen shrink pass performs the proof downstream for modules whose
+// unreferenced code it can see through, e.g. operator-only programs with no
+// bounds checks left).
 // Live imports keep their HOST_IMPORTS order.
 function dropDeadHostImports(prog: Program, o: Opt): void {
   const live = HOST_IMPORTS.filter(n =>

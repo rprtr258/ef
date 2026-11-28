@@ -22,7 +22,7 @@ export const mapLikeFrameWords = (name: string): number => name === "each" ? 0 :
 // the checker-stamped `/`): operands unbox to their width right in the
 // caller, no call, no frame. Unstamped (polymorphic) sites and sites
 // referenced as values (e.g. passed to foldl) use the dynamic trampolines —
-// see treeShakeBuiltins and emitOperatorInline.
+// see treeShakeBuiltins.
 export {OPERATOR_OPS} from "../../frontend/analysis.ts";
 
 // Import names that serve exactly one builtin each (import → builtin).
