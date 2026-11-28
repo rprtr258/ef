@@ -2,14 +2,14 @@ import {describe, expect, test} from "bun:test";
 import {showT} from "compiler/frontend/type_display.ts";
 
 import {
-  buildWasm, browserInterp, interpret, isEntryFile, outline, problems,
+  buildWasm, browserInterp, isEntryFile, outline, problems,
   runWasmProgram, tokenize, topLevelEffs, ExitSignal,
 } from "./bridge.ts";
 
 describe("bridge", () => {
-  test("interpret streams Println!/Out! and returns the program value", () => {
+  test("runWasmProgram streams Println!/Out! and returns the program value", () => {
     let buf = "";
-    const r = interpret("Println!([1, 2]);\nOut!(\"raw\");\n1 + 2", (s) => {
+    const r = runWasmProgram("Println!([1, 2]);\nOut!(\"raw\");\n1 + 2", (s) => {
       buf += s;
     });
     expect(buf).toBe("[1, 2]\nraw");
@@ -25,7 +25,7 @@ describe("bridge", () => {
       "hi :: handle { \"hi, \" + Ask!(\"ef\") } case Ask(w) => k { k(w) };",
       "Println!(hi);",
     ].join("\n");
-    interpret(src, (s) => {
+    runWasmProgram(src, (s) => {
       buf += s;
     });
     expect(buf).toBe("\"hi, ef\"\n");
@@ -33,7 +33,7 @@ describe("bridge", () => {
 
   test("Exit! unwinds with an ExitSignal", () => {
     let buf = "";
-    expect(() => interpret("Out!(\"a\");\nExit!(3);", (s) => {
+    expect(() => runWasmProgram("Out!(\"a\");\nExit!(3);", (s) => {
       buf += s;
     })).toThrow(ExitSignal);
     expect(buf).toBe("a");
@@ -178,7 +178,7 @@ describe("bridge", () => {
   });
 
   test("Wait! runs the bridge's busy-wait interpretation", () => {
-    const r = interpret("Wait!(0)", () => {});
+    const r = runWasmProgram("Wait!(0)", () => {});
     expect(r.value).toBe(null);
   });
 

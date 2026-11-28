@@ -2,20 +2,18 @@
 // lint, outline, tokenize, wasm run (streaming stdout), and wasm emit.
 //
 // The compiler's frontend is plain TypeScript, so it runs in the browser as-is;
-// the only node-flavored corners are stubbed (`src/shim.ts` + bundle-time
-// stubs) and preempted by the browser effect interpreters.
+// the only node-flavored corners are stubbed (index.html's inline process
+// shim + bundle-time stubs) and preempted by the browser effect interpreters.
 
-import "./shim.ts";
 import {type Program, type Expr, type Alias} from "compiler/frontend/parser.ts";
 import {showEffRow, showT} from "compiler/frontend/type_display.ts";
 import {envLookupResolved, type Effs, type Type} from "compiler/frontend/unify.ts";
 import {rowOf} from "compiler/prims.ts";
 import type {Checked, EffectSig} from "compiler/frontend/types.ts";
 import lint, {lintMessage} from "compiler/frontend/lint/index.ts";
-import {exec, newCtx} from "compiler/backend/interpreter/eval.ts";
-import {prepare, prepareStaged, type EffectInterp} from "compiler/frontend/pipeline.ts";
+import {isUnitEntry, prepare, prepareStaged, type EffectInterp} from "compiler/frontend/pipeline.ts";
 import {num, show, type Cont, type Outcome, type Value} from "compiler/env.ts";
-import {KEYWORDS, ONE, TWO, lex} from "compiler/frontend/lexer.ts";
+import {KEYWORDS, ONE, TWO, lex, ParseError} from "compiler/frontend/lexer.ts";
 import {collectEffectOps} from "compiler/frontend/analysis.ts";
 import {compileWithOps} from "compiler/backend/wasm/wasm.ts";
 import {runModule} from "compiler/backend/wasm/wasm_run.ts";
@@ -90,16 +88,6 @@ export function topLevelEffs(src: string): string[] {
 }
 
 export type RunResult = {value: Value, type: Type, ops: string[]};
-
-// Check + evaluate the whole program with the browser interp. Throws on parse
-// or type errors; ExitSignal unwinds `Exit!`; other runtime errors propagate.
-// `ops` is a parse-time byproduct: performed/handled ops in first-appearance
-// order — the same list a build reports.
-export function interpret(src: string, out: (s: string) => void): RunResult {
-  const {prog, checked} = prepare(src); // rejects parse/type errors before exec runs
-  const r = exec(prog, newCtx(browserInterp(out)), checked);
-  return {value: r.value, type: r.lastType, ops: collectEffectOps(prog)};
-}
 
 // Wasm backend emit (parse → check → CPS codegen → binaryen shrink). Reported
 // ops are the performed/handled set — the same typecheck byproduct `run`
@@ -262,19 +250,13 @@ function outlineItems(src: string, prog: Program, checked: Checked | null): Outl
 }
 
 // A file is an "entry" file when its last top-level item is a bare expression
-// whose type is unit (ef's program value is the last top-level expression —
-// this marks files that produce a value when run); the effects it produces
-// don't matter. A file with a parse or check error simply isn't an entry —
-// never throws.
+// whose type is unit — pipeline.ts's isUnitEntry (requireUnitEntry's
+// boolean twin, the same rule every entrypoint enforces). A file with a
+// parse or check error simply isn't an entry — never throws.
 export function isEntryFile(src: string): boolean {
   try {
     const {prog, checked} = prepare(src);
-    const last = prog.items[prog.items.length - 1];
-    if (prog.items.length === 0 || !("e" in last)) return false;
-    if (prog.nodes[last.e].t === "let") return false;
-    // lastType is the checker-resolved type of the last top-level expression.
-    const t = checked.lastType;
-    return t.tag === "prim" && t.name === "unit";
+    return isUnitEntry(prog, checked);
   } catch {
     return false;
   }
@@ -283,72 +265,73 @@ export function isEntryFile(src: string): boolean {
 // --- tokens (Monaco highlighting) -----------------------------------------
 
 // Monaco line-token scopes the studio theme maps. ef has no line-spanning
-// constructs, so tokenization is stateless per line.
+// constructs, so tokenization is stateless per line. The scanner itself is
+// the compiler's lex() — this is a scope mapping over its tokens, so lexer
+// table changes (keywords, two-char operators, number rules) reach the
+// editor automatically. Only the comment span is local: lex() strips
+// comments entirely, but highlighting needs them as tokens.
 export type LineToken = {start: number, len: number, scope: string};
 
-const OPERATOR_ONE = "=!";
+// First unquoted `#` in the line (strings tolerate `#`; backslash escapes).
+function commentStart(line: string): number {
+  let inStr = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (inStr) {
+      if (c === "\\") i++;
+      else if (c === "\"") inStr = false;
+    } else if (c === "\"") inStr = true;
+    else if (c === "#") return i;
+  }
+  return -1;
+}
+
+function scopeOf(v: string, next: string | undefined, nextNext: string | undefined): string {
+  if (v.startsWith("\"")) return "string";
+  // `Op!` — an identifier directly followed by `!` (not `!=`) performs an
+  // effect; checked before the capital-letter type rule.
+  if (next === "!" && nextNext !== "=") return "tag";
+  if (KEYWORDS.has(v)) return "keyword";
+  if (/^[A-Z]/.test(v)) return "type";
+  if (TWO.includes(v)) return "operator";
+  if (ONE.includes(v)) return "=!".includes(v) ? "operator" : "delimiter";
+  if (/^[0-9.]/.test(v)) return "number";
+  return "identifier";
+}
+
+// Tokens for one line's code portion. lex() throws on chars outside the ef
+// token grammar — the editor must survive them mid-typing (`?`, `→`, …):
+// the thrown position is the first bad char, so the prefix before it lexes
+// cleanly; take its tokens, skip the bad char, continue.
+function lineTokens(code: string): LineToken[] {
+  const toks: LineToken[] = [];
+  let i = 0;
+  while (i < code.length) {
+    let bad: number;
+    try {
+      const ts = lex(code.slice(i));
+      for (const [k, t] of ts.entries())
+        toks.push({start: i + t.pos.col - 1, len: t.end.col - t.pos.col,
+          scope: scopeOf(t.v, ts[k + 1]?.v, ts[k + 2]?.v)});
+      return toks;
+    } catch (e) {
+      if (!(e instanceof ParseError)) throw e;
+      bad = e.pos.col - 1; // offset of the offending char within the slice
+    }
+    const prefix = lex(code.slice(i, i + bad)); // the clean prefix, again
+    for (const [k, t] of prefix.entries())
+      toks.push({start: i + t.pos.col - 1, len: t.end.col - t.pos.col,
+        scope: scopeOf(t.v, prefix[k + 1]?.v, prefix[k + 2]?.v)});
+    i += bad + 1;
+  }
+  return toks;
+}
 
 export function tokenize(src: string): LineToken[][] {
-  const lines = src.split("\n");
-  const out: LineToken[][] = [];
-  for (const line of lines) {
-    const toks: LineToken[] = [];
-    let i = 0;
-    while (i < line.length) {
-      const c = line[i];
-      if (c === " " || c === "\t") {
-        i++;
-        continue;
-      }
-      if (c === "#") {
-        toks.push({start: i, len: line.length - i, scope: "comment"});
-        break;
-      }
-      if (c === "\"") {
-        let j = i + 1;
-        while (j < line.length && line[j] !== "\"") {
-          if (line[j] === "\\") j++;
-          j++;
-        }
-        const len = Math.min(j + 1, line.length) - i;
-        toks.push({start: i, len, scope: "string"});
-        i += len;
-        continue;
-      }
-      if (c >= "0" && c <= "9") {
-        let j = i;
-        while (j < line.length && ((line[j] >= "0" && line[j] <= "9") || line[j] === ".")) j++;
-        toks.push({start: i, len: j - i, scope: "number"});
-        i = j;
-        continue;
-      }
-      if (/[A-Za-z_]/.test(c)) {
-        let j = i;
-        while (j < line.length && /[A-Za-z0-9_]/.test(line[j])) j++;
-        const v = line.slice(i, j);
-        // `Op!` — an identifier directly followed by `!` performs an effect.
-        const performs = line[j] === "!" && line[j + 1] !== "=";
-        const scope = performs ? "tag" :
-          KEYWORDS.has(v) ? "keyword" :
-          /^[A-Z]/.test(v) ? "type" : "identifier";
-        toks.push({start: i, len: j - i, scope});
-        i = j;
-        continue;
-      }
-      const two = line.slice(i, i + 2);
-      if (TWO.includes(two)) {
-        toks.push({start: i, len: 2, scope: "operator"});
-        i += 2;
-        continue;
-      }
-      if (ONE.includes(c)) {
-        toks.push({start: i, len: 1, scope: OPERATOR_ONE.includes(c) ? "operator" : "delimiter"});
-        i++;
-        continue;
-      }
-      i++;
-    }
-    out.push(toks);
-  }
-  return out;
+  return src.split("\n").map((line) => {
+    const cut = commentStart(line);
+    const code = cut === -1 ? line : line.slice(0, cut);
+    const comment = cut === -1 ? [] : [{start: cut, len: line.length - cut, scope: "comment"}];
+    return [...lineTokens(code), ...comment];
+  });
 }

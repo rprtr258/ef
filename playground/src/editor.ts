@@ -62,6 +62,18 @@ export function setupMonaco(): void {
 
 let tokenLines: {start: number, len: number, scope: string}[][] = [];
 
+// The open file's current text — the Monaco model when the editor is live,
+// the project state otherwise (pre-init and headless tests). The one read
+// every consumer uses; writing goes through setCode.
+export function getCode(): string {
+  return editor === null ? activeFile().code : editor.getValue();
+}
+
+// Replace the open file's text (openFile's initial fill; format's rewrite).
+export function setCode(src: string): void {
+  if (editor !== null) editor.setValue(src);
+}
+
 export function refreshTokens(): void {
-  tokenLines = tokenize(editor === null ? activeFile().code : editor.getValue());
+  tokenLines = tokenize(getCode());
 }

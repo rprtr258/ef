@@ -7,9 +7,11 @@
   <link rel="stylesheet" href="studio.css">
   <link rel="stylesheet" href="main.css">
   <script>
-    // Runs before the module bundle: compiler modules read node-flavored
-    // globals at module-init time (builtins.ts's process.env seed lookup),
-    // and shared chunks can evaluate before src/shim.ts.
+    // The canonical process shim, and it must stay an inline classic script:
+    // compiler modules read node-flavored globals at module-init time
+    // (builtins.ts's process.env seed lookup), and classic inline scripts
+    // always evaluate before deferred module chunks — there is no in-bundle
+    // module that can win this race.
     globalThis.process ||= { env: {}, argv: ["ef", "playground"], stdout: { write: function() {} }, exit: function() {} };
   </script>
 </head>
