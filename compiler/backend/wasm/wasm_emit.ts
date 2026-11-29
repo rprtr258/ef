@@ -508,6 +508,33 @@ type CallOpts = {
                        // (the returned local) for the caller to store
 };
 
+// The callee activation frame shared by every call path: the slots array
+// sized max(fs, argc) — it holds the body's lets or all the args, whichever
+// is longer (argc readers use array.len instead of a stored argc field —
+// valid only because the sole argc reader is `list`, whose fsize is 0) —
+// and the {parent, slots} frame struct into ffp.
+type FrameLocals = {cf: number, fs: number, maxL: number, slots: number, ffp: number};
+
+function allocCallFrame(f: Fn, l: FrameLocals, argc: number): void {
+  const b = f.body;
+  b.localGet(l.fs);
+  b.i32Const(argc);
+  b.localGet(l.fs);
+  b.i32Const(argc);
+  b.num(w.GTU);
+  b.select();
+  b.localSet(l.maxL);
+  b.localGet(l.maxL);
+  b.arrayNew(1);
+  b.localSet(l.slots);
+  b.localGet(l.cf);
+  b.refCast(4, true);
+  b.localGet(l.slots);
+  b.refCast(1, true);
+  b.structNew(4); // {parent, slots}
+  b.localSet(l.ffp);
+}
+
 export function emitCallClosure(f: Fn, fc: number, argc: number, argEmit: (k: number, ffp: number) => void, opts: CallOpts = {}): number | undefined {
   const {tail = false, land = false, kL = 1, landA, landFrameE, direct} = opts;
   const b = f.body;
@@ -537,29 +564,8 @@ export function emitCallClosure(f: Fn, fc: number, argc: number, argEmit: (k: nu
     b.i32Const(direct.fsize);
     b.localSet(fs);
   }
-  // Slot count = max(fs, argc) — the slots array holds the params and the
-  // body's lets (fs) or all the args, whichever is longer. (argc readers
-  // use array.len instead of a stored argc field — valid only because the
-  // sole argc reader is `list`, whose fsize is 0.)
-  const allocFrame = (): void => {
-    b.localGet(fs);
-    b.i32Const(argc);
-    b.localGet(fs);
-    b.i32Const(argc);
-    b.num(w.GTU);
-    b.select();
-    b.localSet(maxL);
-    b.localGet(maxL);
-    b.arrayNew(1);
-    b.localSet(slots);
-    b.localGet(cf);
-    b.refCast(4, true);
-    b.localGet(slots);
-    b.refCast(1, true);
-    b.structNew(4); // {parent, slots}
-    b.localSet(ffp);
-  };
-  allocFrame();
+  // Slot count = max(fs, argc) — see allocCallFrame.
+  allocCallFrame(f, {cf, fs, maxL, slots, ffp}, argc);
   for (let k = 0; k < argc; k++) argEmit(k, ffp);
   b.localGet(ffp);
   b.refCast(4, true); // the call's frame param (ffp is an anyref local)
@@ -641,20 +647,7 @@ export function emitDirectEntryCall(
     b.i32Const(st.fsize);
     b.localSet(fs);
   }
-  b.localGet(fs); b.i32Const(argc);
-  b.localGet(fs); b.i32Const(argc);
-  b.num(w.GTU);
-  b.select();
-  b.localSet(maxL);
-  b.localGet(maxL);
-  b.arrayNew(1);
-  b.localSet(slots);
-  b.localGet(cf);
-  b.refCast(4, true);
-  b.localGet(slots);
-  b.refCast(1, true);
-  b.structNew(4);
-  b.localSet(ffp);
+  allocCallFrame(f, {cf, fs, maxL, slots, ffp}, argc);
   for (let k = 0; k < argc; k++) argEmit(k, ffp);
   b.localGet(ffp);
   b.refCast(4, true);

@@ -11,15 +11,17 @@
   ],
   "scripts": {
     "typecheck": "bun check",
-    "lint": "eslint '**/*.{ts,json,md}' && knip",
+    "lint": "eslint '**/*.{ts,json,md}' && knip && bun run lint:arch",
+    "lint:arch": "archlint",
     "check": "bun check --no-script && bun check --no-script --cwd playground && bun check --no-script --cwd docs && bun check --no-script --cwd vscode",
     "check:deps": "bun compiler/scripts/check-runtime-deps.ts",
     "install:vscode": "bun run --filter=vscode build && bun run --filter=vscode package && code --install-extension vscode/*.vsix",
     "playground": "bun run --filter=playground dev",
     "docs": "bun run --filter=docs dev",
-    "ci": "bun run typecheck && bun run lint && bun run check:deps && bun test --parallel"
+    "ci": "bun run typecheck && bun run lint && bun run check:deps && bun test --parallel && bun run lint:arch"
   },
   "devDependencies": {
+    "@archlinter/cli": "^0.17.1",
     "@eslint/js": "^10.0.1",
     "@rprtr258/eslint-rules": "github:rprtr258/eslint-rules",
     "@stylistic/eslint-plugin": "^5.10.0",

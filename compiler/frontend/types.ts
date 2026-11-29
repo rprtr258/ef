@@ -229,33 +229,34 @@ const ANY_ARITH = "any is not a numeric width — concrete widths required for a
 // fresh result num type linked to both operands: a later concrete context
 // (annotation, outer op) mutates the result and resolveNums propagates the
 // width into the literals, so operands and op share one final width.
+// A num type that has not taken a concrete width yet — it flexes to the
+// other side's width (or to float when the two untyped kinds mix).
+const untypedNum = (n: NumName): n is "int" | "float" => n === "int" || n === "float";
+
 function numericResult(u: Unifier, ra: Type, rb: Type, op: string): Type {
   if (isNum(ra) && rb.tag === "var") { uniUnify(u, rb, ra); return ra; }
   if (isNum(rb) && ra.tag === "var") { uniUnify(u, ra, rb); return rb; }
   if (ra.tag === "var" && rb.tag === "var") { uniUnify(u, ra, rb); return uniRes(u, ra); }
   if (ra.tag === "var") { uniUnify(u, ra, TINT); return TINT; }
   if (rb.tag === "var") { uniUnify(u, rb, TINT); return TINT; }
-  if (ra.tag === "prim" && rb.tag === "prim") {
-    const na = ra.name as NumName, nb = rb.name as NumName;
-    if (na === "int" || na === "float") {
-      if (nb === "int" || nb === "float") {
-        if (na !== nb) {
-          // Mixed num types: the int side flexes to float (both default f64).
-          uniFlexNum(u, na === "int" ? ra : rb, "float");
-          return TFLOAT;
-        }
-        const r = uniNewNum(u, na);
-        uniLinkNums(u, r, ra);
-        uniLinkNums(u, r, rb);
-        return r;
-      }
-      uniFlexNum(u, ra, nb); return rb;              // concrete width wins
+  if (ra.tag !== "prim" || rb.tag !== "prim")
+    throw new TypeError_(`${op}: ${showT(ra)} and ${showT(rb)} are not numeric`);
+  const na = ra.name as NumName, nb = rb.name as NumName;
+  if (untypedNum(na) && untypedNum(nb)) {
+    if (na !== nb) {
+      // Mixed num types: the int side flexes to float (both default f64).
+      uniFlexNum(u, na === "int" ? ra : rb, "float");
+      return TFLOAT;
     }
-    if (nb === "int" || nb === "float") { uniFlexNum(u, rb, na); return ra; }
-    if (na === nb) return ra;                     // strict same-width
-    throw new TypeError_(`${op}: ${showT(ra)} and ${showT(rb)} are different numeric widths (use @as to convert)`);
+    const r = uniNewNum(u, na);
+    uniLinkNums(u, r, ra);
+    uniLinkNums(u, r, rb);
+    return r;
   }
-  throw new TypeError_(`${op}: ${showT(ra)} and ${showT(rb)} are not numeric`);
+  if (untypedNum(na)) { uniFlexNum(u, ra, nb); return rb; }  // concrete width wins
+  if (untypedNum(nb)) { uniFlexNum(u, rb, na); return ra; }
+  if (na === nb) return ra;                     // strict same-width
+  throw new TypeError_(`${op}: ${showT(ra)} and ${showT(rb)} are different numeric widths (use @as to convert)`);
 }
 
 // Unify two operand types under a numeric op and return the widened result
