@@ -107,7 +107,7 @@ import {toCps} from "../../frontend/cps.ts";
 import {uniDeepRes} from "../../frontend/unify.ts";
 import {bindMOD} from "./wasm_tables.ts";
 import {buildModule, discover, layoutStatics, optimize, assignIndices, type Discovery, type Indices, type Layout, type Opt} from "./wasm_pipeline.ts";
-import {emitCfns, emitCaseFns, emitRetResumes, emitResumeFn, emitTerminalRet, emitMain} from "./wasm_term.ts";
+import {emitCfns, emitCaseFns, emitRetResumes, emitResumeFn, emitTerminalRet, emitMain} from "./wasm_term_cfn.ts";
 import {type Fn} from "./wasm_body.ts";
 import {type Emit, emitHelpers} from "./wasm_emit.ts";
 import {emitBuiltins, emitInits, emitTightMaps} from "./wasm_module.ts";
@@ -138,8 +138,12 @@ import {OP_SECTION} from "./wasm_run.ts";
 //                     TLevel/TScope, per-node annotations, typed-slot/
 //                     elision flags) and the published Plan
 // - wasm_emit.ts    — shared value plane: helpers, dispatch, call ABI, pooling
-// - wasm_term.ts    — the IR term emitters (CFns, letk thunks, perform/handle,
-//                     case functions, main)
+// - wasm_term_walk.ts — the Walk state, scope resolution, atom/frame primitives
+// - wasm_term_prim.ts — the prim emitters (pure, never-suspending computations)
+// - wasm_term_devirt.ts — direct/devirt call specialization (builtin names,
+//                     static-call stubs, numeric-entry matchers, raw atoms)
+// - wasm_term.ts     — the IR term walker: emitTerm + perform/handle/thunks
+// - wasm_term_cfn.ts — case bodies, ret/resume fragments + emit orchestration
 // - wasm_module.ts  — builtin trampolines, run/accessor init fns
 // - wasm.ts         — this entry: compile/compileWithOps + emit() orchestration
 

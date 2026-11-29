@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/archlinter/archlint/main/resources/archlint.schema.json
+
+# Standalone entry points: run directly or invoked by a host, so nothing in
+# the import graph references them. Mirrors the knip entries (knip.json).
+entry_points:
+  - compiler/cli.ts
+  - compiler/scripts/bench.ts
+  - compiler/scripts/time_benchmarks.ts
+  - benchmarks/compare/compare.ts
+  - vscode/src/extension.ts
+  - vscode/scripts/server.ts
+  - docs/build.ts
+  - playground/src/worker.ts
+
+rules:
+  # Ratchets, not endorsements: the flagged dispatchers are exhaustive
+  # switches by design (every Expr/CPS-IR switch ends in assertNever), so
+  # their branch counts are structural. Values sit at the current maxima
+  # (inferNode 143 cyc / 241 cog, emitNumericEntryCall 8 params) so a new
+  # worse offender still warns. Decomposition work that restores the
+  # defaults (15/15/5) is tracked in issue #26.
+  cyclomatic_complexity:
+    max_complexity: 143
+  cognitive_complexity:
+    max_complexity: 241
+  long_params:
+    max_params: 8
+  # Not dead code, detector blind spots only:
+  # - vscode/src/extension.ts: contains nothing but activate/deactivate,
+  #   the extension-host lifecycle entry points (invoked by name from the
+  #   manifest, never from the import graph; archlint ignores knip's
+  #   @public tags, so the whole entry file is excluded instead)
+  # - Buf.f32Const/Buf.finish: called cross-module through inferred
+  #   receiver types (wasm_term_devirt.ts, wasm_pipeline.ts) the detector
+  #   does not resolve
+  # - trace.ts and builtins.ts: showTrace/IMPL_KEYS callers are test-only
+  #   (parity.test.ts, analysis.test.ts) and test files stay outside
+  #   archlint's analysis set
+  dead_symbols:
+    ignore_methods: [f32Const, finish]
+    exclude: [compiler/trace.ts, compiler/builtins.ts, vscode/src/extension.ts]

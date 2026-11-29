@@ -13,7 +13,7 @@ import {BUILTIN_IMPORTS, DBGEMIT, HOST_IMPORTS, OPERATOR_OPS, SIGS, mapLikeFrame
 import {DBGTRACE} from "./wasm_trace.ts";
 import {type Fn, newFn, register, type Indices} from "./wasm_body.ts";
 import {registerHelpers} from "./wasm_emit.ts";
-import {registerCaseFns, registerCfns, registerRetResumes} from "./wasm_term.ts";
+import {registerCaseFns, registerCfns, registerRetResumes} from "./wasm_term_cfn.ts";
 import {hdlP, type Plan} from "./wasm_plan.ts";
 import {registerBuiltins} from "./wasm_module.ts";
 import {type CIr, type CAtom, type CPrim, type CTerm} from "../../frontend/cps_ir.ts";

@@ -136,6 +136,28 @@ export function emitBuiltins(em: Emit): Fn[] {
       }, constF64(f, 0));
       b.end();
     };
+    // Strictly in-window access through the view: idx < 0 || idx >= len
+    // fails (the caller's code — get=1 / set=6); there is no growth —
+    // concat is the only appender. The failing index is reported as f64
+    // (it may exceed i32 range).
+    const failOOB = (failCode: number, idxL: number, lenL: number, idx64L: number): void => {
+      b.localGet(idxL);
+      b.i32Const(0);
+      b.num(w.LTS);
+      b.localGet(idxL);
+      b.localGet(lenL);
+      b.num(w.GEU);
+      b.num(w.OR);
+      b.if();
+      emitFail(em, f, failCode, null, () => {
+        b.localGet(idx64L);
+        b.num(w.CONV_F64_I64); // f64.convert_i64_s — the index as an f64
+      }, () => {
+        b.localGet(lenL);
+        b.num(w.CONV_I32);
+      }, constF64(f, 0));
+      b.end();
+    };
     switch (name) {
       case OP_ADD:
       case OP_LT:
@@ -454,22 +476,7 @@ export function emitBuiltins(em: Emit): Fn[] {
         const blk = anyref(f), off = i32(f), len = i32(f), idx = i32(f);
         const idx64 = i64(f);
         readIdx(idx64, idx, blk, off, len, w.FAIL_GET_OOB);
-        b.localGet(idx);
-        b.i32Const(0);
-        b.num(w.LTS); // idx < 0
-        b.localGet(idx);
-        b.localGet(len);
-        b.num(w.GEU); // idx >= len (the view's length)
-        b.num(w.OR);
-        b.if();
-        emitFail(em, f, w.FAIL_GET_OOB, null, () => {
-          b.localGet(idx64);
-          b.num(w.CONV_F64_I64); // f64.convert_i64_s — the index as an f64
-        }, () => {
-          b.localGet(len);
-          b.num(w.CONV_I32);
-        }, constF64(f, 0));
-        b.end();
+        failOOB(w.FAIL_GET_OOB, idx, len, idx64);
         elemAddrOff(f, blk, idx, off);
         b.arrayGet(1);
         break;
@@ -480,24 +487,7 @@ export function emitBuiltins(em: Emit): Fn[] {
         readIdx(idx64, idx, blk, off, len, w.FAIL_SET_OOB, xs);
         slot(f, 2);
         b.localSet(v);
-        // Strictly in-window write through the view: idx < 0 || idx >= len
-        // fails (code 6); there is no growth — concat is the only appender.
-        b.localGet(idx);
-        b.i32Const(0);
-        b.num(w.LTS);
-        b.localGet(idx);
-        b.localGet(len);
-        b.num(w.GEU);
-        b.num(w.OR);
-        b.if();
-        emitFail(em, f, w.FAIL_SET_OOB, null, () => {
-          b.localGet(idx64);
-          b.num(w.CONV_F64_I64);
-        }, () => {
-          b.localGet(len);
-          b.num(w.CONV_I32);
-        }, constF64(f, 0));
-        b.end();
+        failOOB(w.FAIL_SET_OOB, idx, len, idx64);
         elemAddrOff(f, blk, idx, off);
         b.localGet(v);
         b.arraySet();

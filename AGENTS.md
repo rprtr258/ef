@@ -280,8 +280,16 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
    **`wasm_body.ts`** (Buf + Fn body-emission primitives, the `Indices`
    funcref-index plan and its `register` writer),
    **`wasm_pipeline.ts`** (discover/optimize/assignIndices/layoutStatics/
-   buildModule + OPT_PASSES), **`wasm_term.ts`** (the IR-term emitters:
-   per-node walks, the resume splice, case fns, direct/dual entries),
+   buildModule + OPT_PASSES), **`wasm_term.ts`** (the IR-term walker:
+   emitTerm + the mutually recursive perform/handle/thunk emitters),
+   **`wasm_term_walk.ts`** (the Walk state, scope resolution, the
+   atom/frame primitives and the thunk/cell builders — the layer below
+   walker and prims), **`wasm_term_prim.ts`** (the prim emitters: pure,
+   never-suspending computations), **`wasm_term_devirt.ts`** (direct/devirt
+   call specialization: builtin-name resolution, static-call stubs, numeric
+   entry matchers, raw-atom pushers, dlet), **`wasm_term_cfn.ts`** (case
+   bodies, identity-ret/ret-resume fragments + the emit orchestration:
+   CFns, case fns, main),
    **`wasm_emit.ts`** (expr() + statement/effect
    emitters, split protocol), **`wasm_module.ts`** (builtin trampolines, main,
    run/accessor init fns); `wasm.ts` itself is the entry: compile/

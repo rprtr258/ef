@@ -333,20 +333,26 @@ function toBig(v: Value): bigint {
 // bool. Integer / and % trap on ÷0 and INT_MIN÷-1 like wasm's div_s/rem ops;
 // they compute through BigInt for exact truncation at the width (a double
 // quotient can round onto an integer boundary), not to convert operands.
+// Exact integer div/rem: BigInt math for the widths whose values are
+// bigints (plus u8's masked-i32 plane), so truncation is exact at the width
+// (a double quotient can round onto an integer boundary). Traps on ÷0 and
+// INT_MIN÷-1 like wasm's div_s/rem ops.
+function widthBigDivRem(nk: string, op: string, a: Value, b: Value): Value {
+  const ba = toBig(a), bb = toBig(b);
+  if (bb === 0n) throw new Error(errDivByZero());
+  if (op === OP_DIV && bb === -1n) {
+    // Signed-width overflow: INT_MIN ÷ -1 has no in-width result (wasm
+    // div_s traps). Unsigned widths can't hold INT_MIN — no trap.
+    const min = nk === "i32" ? -(1n << 31n) : nk === "i64" ? -(1n << 63n) : null;
+    if (min !== null && ba === min) throw new Error(errIntOverflow());
+  }
+  return op === OP_DIV ? ba / bb : ba % bb;
+}
+
 function widthOp(op: string, a: Value, b: Value | undefined, nk: string): Value {
   const big = nk === "i64" || nk === "u64";
   if (op === OP_DIV || op === OP_REM) {
-    if (big || nk === "u8" || nk === "i32" || nk === "u32") {
-      const ba = toBig(a), bb = toBig(b!);
-      if (bb === 0n) throw new Error(errDivByZero());
-      if (op === OP_DIV && bb === -1n) {
-        // Signed-width overflow: INT_MIN ÷ -1 has no in-width result (wasm
-        // div_s traps). Unsigned widths can't hold INT_MIN — no trap.
-        const min = nk === "i32" ? -(1n << 31n) : nk === "i64" ? -(1n << 63n) : null;
-        if (min !== null && ba === min) throw new Error(errIntOverflow());
-      }
-      return op === OP_DIV ? ba / bb : ba % bb;
-    }
+    if (big || nk === "u8" || nk === "i32" || nk === "u32") return widthBigDivRem(nk, op, a, b!);
     const na = Number(a), nb = Number(b);
     return op === OP_DIV ? na / nb : na % nb;
   }

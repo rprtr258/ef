@@ -5,6 +5,7 @@
     "": {
       "name": "ef",
       "devDependencies": {
+        "@archlinter/cli": "^0.17.1",
         "@eslint/js": "^10.0.1",
         "@rprtr258/eslint-rules": "github:rprtr258/eslint-rules",
         "@stylistic/eslint-plugin": "^5.10.0",
@@ -54,6 +55,20 @@
     },
   },
   "packages": {
+    "@archlinter/cli": ["@archlinter/cli@0.17.1", "", { "optionalDependencies": { "@archlinter/cli-darwin-arm64": "0.17.1", "@archlinter/cli-darwin-x64": "0.17.1", "@archlinter/cli-linux-arm64": "0.17.1", "@archlinter/cli-linux-x64": "0.17.1", "@archlinter/cli-linux-x64-musl": "0.17.1", "@archlinter/cli-win32-x64": "0.17.1" }, "bin": { "archlint": "bin/archlint.js" } }, "sha512-OVnSRcVChoZEIytfOt5fulK5Ex3XKvqyOAYEZQoXbkZgUEhB7BNMmNADMYVY3mK4n9pVGlMEUgFVjloeaz3V7Q=="],
+
+    "@archlinter/cli-darwin-arm64": ["@archlinter/cli-darwin-arm64@0.17.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-Q4IELHHqL3O+r1mPd044BImSQxME4WbGJeJba5gO01EDWXMEVt5vzaXUZTet5pMw/4TLzY6tC3gUss9jgXJG0w=="],
+
+    "@archlinter/cli-darwin-x64": ["@archlinter/cli-darwin-x64@0.17.1", "", { "os": "darwin", "cpu": "x64" }, "sha512-6xrF4psD/xva5k1Erq5CDQsjk5aOZT7bGpBeFpAve4NYF6cRzh6RUENyhMHIQLxTAouB3UysYfS7WedkBsYbEA=="],
+
+    "@archlinter/cli-linux-arm64": ["@archlinter/cli-linux-arm64@0.17.1", "", { "os": "linux", "cpu": "arm64" }, "sha512-SPjFRH6kfsaZ4JhF/YEluZIcgXUd/tfmYI0znlLc+qiWbKFtnb1AC2J03GCxeyEkp0hKPAAbVf/5dDcnfzrpwA=="],
+
+    "@archlinter/cli-linux-x64": ["@archlinter/cli-linux-x64@0.17.1", "", { "os": "linux", "cpu": "x64" }, "sha512-GnT5pLzKtmtyuDaFeH2VjAeiMNbOl9a9ZhUPcQfecNT/Rk+cm76uw6Fn8Ykm96ToFP/j8WgcE5M/QcTT+xpJ0A=="],
+
+    "@archlinter/cli-linux-x64-musl": ["@archlinter/cli-linux-x64-musl@0.17.1", "", { "os": "linux", "cpu": "x64" }, "sha512-h4398sCbI1EDnYjZ6Axfuu4jfgqmn7rV3RZE1DRiGuS5t24fILN18phrZMK8polKYsCq3hfddwbgUhB/0pKiyQ=="],
+
+    "@archlinter/cli-win32-x64": ["@archlinter/cli-win32-x64@0.17.1", "", { "os": "win32", "cpu": "x64" }, "sha512-iLSk6CywpiKfNDx4bNeX/DgQnNdzFz7ILLehxMgDLRkrxeyWrU9ycQw36b/E8pbWaSyGmZathR+2WUIC8rtlAQ=="],
+
     "@azure/abort-controller": ["@azure/abort-controller@2.2.0", "", { "dependencies": { "tslib": "^2.6.2" } }, "sha512-fNAjWnA/nZ2jz31kxR/AqRaUT8ewHBw/WuBIosK0moMy1C9e5ValbDfFdIxJzVOOYaYkV/b2F1S4H/aHiqfVQg=="],
 
     "@azure/core-auth": ["@azure/core-auth@1.11.0", "", { "dependencies": { "@azure/abort-controller": "^2.1.2", "@azure/core-util": "^1.13.0", "tslib": "^2.6.2" } }, "sha512-IUZydyTUkDnYdstOW9pFOOUQlBjAepK5teihDE3x6yxsPJs/hsAaaYpeGxdxrgtOiJbBKSjKW7MDk7AEhb4LRg=="],

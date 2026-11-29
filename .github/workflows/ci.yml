@@ -1,7 +1,8 @@
 name: CI
 
 # Runs the monorepo gates (package.json's `ci` script) as independent jobs:
-# lint (typecheck + eslint + knip), runtime-deps check, and the test suite.
+# lint (typecheck + eslint + knip), architecture smells, runtime-deps check,
+# and the test suite.
 on:
   push:
     branches: [master]
@@ -28,6 +29,20 @@ jobs:
 
       - name: Lint
         run: bun run lint
+
+  archlint:
+    name: Architecture smells
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Architecture smells
+        run: bun run lint:arch
 
   deps:
     name: Runtime deps check

@@ -37,6 +37,15 @@ export function lex(src: string): Tok[] {
     while (lo < hi) { const mid = (lo + hi + 1) >> 1; if ((lineStarts[mid] ?? 0) <= i) lo = mid; else hi = mid - 1; }
     return {line: lo + 1, col: i - lineStarts[lo] + 1};
   };
+  // Number/identifier runs share the scan-slice-emit shape; only the run's
+  // character class differs (digits allow '.' between them).
+  const readRun = (rest: RegExp): void => {
+    const start = i;
+    let j = i;
+    while (j < src.length && rest.test(src[j])) j++;
+    toks.push({v: src.slice(start, j), pos: posAt(start), end: posAt(j)});
+    i = j;
+  };
   let i = 0;
   while (i < src.length) {
     const c = src[i];
@@ -70,22 +79,8 @@ export function lex(src: string): Tok[] {
       i++;
       continue;
     }
-    if (/[0-9]/.test(c)) {
-      const start = i;
-      let j = i;
-      while (j < src.length && /[0-9.]/.test(src[j])) j++;
-      toks.push({v: src.slice(start, j), pos: posAt(start), end: posAt(j)});
-      i = j;
-      continue;
-    }
-    if (/[A-Za-z_]/.test(c)) {
-      const start = i;
-      let j = i;
-      while (j < src.length && /[A-Za-z0-9_]/.test(src[j])) j++;
-      toks.push({v: src.slice(start, j), pos: posAt(start), end: posAt(j)});
-      i = j;
-      continue;
-    }
+    if (/[0-9]/.test(c)) { readRun(/[0-9.]/); continue; }
+    if (/[A-Za-z_]/.test(c)) { readRun(/[A-Za-z0-9_]/); continue; }
     throw new ParseError("Bad char: " + c, posAt(i), posAt(i + 1));
   }
   return toks;
