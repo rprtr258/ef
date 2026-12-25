@@ -134,7 +134,7 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
    name occurrence (alias decls/uses, type params, effect decls, `! { … }`
    rows, `Op!` performs, case labels) — the LSP's semantic-tokens source;
    failed alias attempts truncate their recordings on rewind.
-3. **`frontend/types.ts`** — the checker. A per-call `TokenRecorder`
+3. **`frontend/types.ts`** — the checker. A per-call `CheckContext`
    threaded through checking records `semToks` — value-identifier semantic tokens for the LSP,
    kind `function`/`variable` by resolved type — plus per-node types and effect sigs, all carried
    out on `Checked`. `infer` and

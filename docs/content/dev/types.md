@@ -92,6 +92,12 @@ generic row on the argument type.
 
 ## Checking a program
 
+Each `checkProgram` call creates a `CheckContext` for the node slice,
+signatures and output tables. Recursive calls pass the lexical environment
+and ambient effect row separately because both can change inside a subtree.
+`inferValue` applies tuple expectations to bracket literals in bindings,
+arguments and nested fields.
+
 1. Register `effect` items (unannotated params become fresh variables) and
    type aliases.
 2. Infer each expression item; residual per-item effect rows land in

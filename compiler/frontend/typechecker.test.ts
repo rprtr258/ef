@@ -66,3 +66,18 @@ test("numeric reads keep per-use widths on the checker stamps", () => {
     {numKind: "i64"},
   ]);
 });
+
+test("tuple expectations reach nested fields, call arguments and return values", () => {
+  const {prog, checked} = prepare(`
+    pair :: fn(p: [i64, i64]): [i64, i64] { [p.0, p.1] };
+    x: [[i64, i64], [i64, i64]] = [[1, 2], pair([3, 4])];
+  `);
+  const shapes = prog.nodes.flatMap((e, id) => e.t === "arr" ? [checked.stamps[id]?.arrKind] : []);
+  expect(shapes).toEqual(["tup", "tup", "tup", "tup"]);
+});
+
+test("checking a mismatched tuple return preserves the nested lambda annotation", () => {
+  const prog = parseProgram("fn(): [i64, i64] { fn(): i64 { 1 } }");
+  for (const node of prog.nodes) Object.freeze(node);
+  expect(() => checkProgram(prog)).toThrow("Type mismatch");
+});
