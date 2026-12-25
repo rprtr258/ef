@@ -67,21 +67,20 @@ export function performsAnyOp(prog: Program): boolean {
 // runner), see types.ts's Checked.unhandled, computed by the checker's own
 // ops-minus-handled tracking; `ef types` prints that instead.
 export function collectEffectOps(prog: Program): string[] {
-  const ops: string[] = [];
-  visitExprs(prog, (e) => {
+  const ops = new Set<string>();
+  visitExprs(prog, e => {
     if (e.t === "perform") {
-      if (!ops.includes(e.op))
-        ops.push(e.op);
+      ops.add(e.op);
     } else if (e.t === "handle") {
       // Pre-order: the callback precedes the node's children, so case ops
       // intern before ops performed in the body or the case bodies.
       for (const cse of e.cases)
-        if (cse.op !== "Return" && !ops.includes(cse.op))
-          ops.push(cse.op);
+        if (cse.op !== "Return")
+          ops.add(cse.op);
     }
     return true;
   });
-  return ops;
+  return [...ops];
 }
 
 // Every builtin the program references as a value: a bare sym that resolves
