@@ -40,22 +40,6 @@ export {BUILTINS, EFFECT_OPS, NATIVE_BUILTINS, OPERATOR_OPS} from "../builtin_ta
 export const BUILTIN_NAMES: ReadonlySet<string> =
   new Set(BUILTINS.map(b => b.name));
 
-// Whether any subtree of the program contains a perform node (any op, even
-// inside a handler's body or a case body — handlers don't prove
-// non-performance). The wasm backend decides the ef_perform import's
-// liveness with this.
-export function performsAnyOp(prog: Program): boolean {
-  let found = false;
-  visitExprs(prog, (e) => {
-    if (e.t === "perform") {
-      found = true;
-      return false; // stop: one perform settles the boolean
-    }
-    return true;
-  });
-  return found;
-}
-
 // Ops the program performs or handles, in first-appearance AST order: a
 // perform's op interns before its args, a handler's case ops before its
 // body — the same order the wasm op table uses. Includes builtin op names
@@ -66,21 +50,21 @@ export function performsAnyOp(prog: Program): boolean {
 // them still appear. For whole-program semantics (which ops escape to the
 // runner), see types.ts's Checked.unhandled, computed by the checker's own
 // ops-minus-handled tracking; `ef types` prints that instead.
-export function collectEffectOps(prog: Program): string[] {
+export function collectEffectOps(prog: Program): {ops: string[], hasPerform: boolean} {
   const ops = new Set<string>();
+  let hasPerform = false;
   visitExprs(prog, e => {
     if (e.t === "perform") {
+      hasPerform = true;
       ops.add(e.op);
     } else if (e.t === "handle") {
-      // Pre-order: the callback precedes the node's children, so case ops
-      // intern before ops performed in the body or the case bodies.
       for (const cse of e.cases)
         if (cse.op !== "Return")
           ops.add(cse.op);
     }
     return true;
   });
-  return [...ops];
+  return {ops: [...ops], hasPerform};
 }
 
 // Every builtin the program references as a value: a bare sym that resolves

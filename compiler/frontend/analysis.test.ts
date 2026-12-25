@@ -10,13 +10,13 @@ import {builtinParamNames} from "../builtin_table.ts";
 import {NATIVE_IMPLS} from "../backend/interpreter/eval.ts";
 import {BUILTIN_TABLE} from "../builtin_table.ts";
 import {newUnifier} from "./unify.ts";
-import {BUILTINS, EFFECT_OPS, NATIVE_BUILTINS, builtinRefs, builtinValueUses, collectEffectOps, performsAnyOp} from "./analysis.ts";
+import {BUILTINS, EFFECT_OPS, NATIVE_BUILTINS, builtinRefs, builtinValueUses, collectEffectOps} from "./analysis.ts";
 import {OP_NEG} from "../ops.ts";
 
 const refs = (src: string) => builtinRefs(parseProgram(src));
 const vals = (src: string) => builtinValueUses(parseProgram(src));
-const ops = (src: string) => collectEffectOps(parseProgram(src));
-const anyOp = (src: string) => performsAnyOp(parseProgram(src));
+const ops = (src: string) => collectEffectOps(parseProgram(src)).ops;
+const anyOp = (src: string) => collectEffectOps(parseProgram(src)).hasPerform;
 
 describe("builtin_table (static checks)", () => {
   test("EFFECT_OPS is pinned in op-table order (opids 0..n-1 before program ops)", () => {
@@ -167,7 +167,7 @@ describe("collectEffectOps (op discovery)", () => {
   });
 });
 
-describe("performsAnyOp (import liveness)", () => {
+describe("hasPerform (import liveness)", () => {
   test("handler without performs is perform-free", () => {
     expect(anyOp("A :: effect(): i64; handle { 1 } case A() => k { 2 }")).toBe(false);
   });

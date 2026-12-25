@@ -95,7 +95,7 @@ export type RunResult = {value: Value, type: Type, ops: string[]};
 export async function buildWasm(src: string): Promise<{bytes: Uint8Array, ops: string[]}> {
   const pre = prepare(src); // rejects parse/type errors before compile runs
   const {bytes} = compileWithOps(pre);
-  return {bytes, ops: collectEffectOps(pre.prog)};
+  return {bytes, ops: collectEffectOps(pre.prog).ops};
 }
 
 // Run the program on the wasm backend: compile (parse → check → CPS codegen →
@@ -111,7 +111,7 @@ export function runWasmProgram(src: string, out: (s: string) => void): RunResult
   const type = pre.checked.lastType;
   const {bytes, ops} = compileWithOps(pre);
   const value = runModule(bytes, ops, browserInterp(out));
-  return {value, type, ops: collectEffectOps(pre.prog)};
+  return {value, type, ops: collectEffectOps(pre.prog).ops};
 }
 
 // --- structure ------------------------------------------------------------

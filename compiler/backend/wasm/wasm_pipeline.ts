@@ -6,7 +6,7 @@ import {writeFileSync} from "node:fs";
 // top of wasm.ts.
 import binaryen from "binaryen";
 import {type Program} from "../../frontend/parser.ts";
-import {BUILTINS, EFFECT_OPS, builtinRefs, builtinValueUses, collectEffectOps, performsAnyOp} from "../../frontend/analysis.ts";
+import {BUILTINS, EFFECT_OPS, builtinRefs, builtinValueUses, collectEffectOps} from "../../frontend/analysis.ts";
 import {_T, StaticDesc, WasmError, type Discovery, type IndexRegistrar, type Layout, type Opt} from "./wasm_types.ts";
 import {assertNever} from "../../assert.ts";
 import {BUILTIN_IMPORTS, DBGEMIT, HOST_IMPORTS, OPERATOR_OPS, SIGS, mapLikeFrameWords, vt} from "./wasm_tables.ts";
@@ -51,7 +51,7 @@ export function discover(ir: CIr, prog: Program): Discovery {
   // above; the program's performed/handled ops intern in first-appearance
   // order — the op table the host's interpretation and the perform walks
   // share.
-  for (const op of collectEffectOps(prog))
+  for (const op of collectEffectOps(prog).ops)
     if (!d.effOpIds.has(op)) d.effOpIds.set(op, d.effOpIds.size);
   // Literal + handle collection over the IR (field names ride strLits for
   // the OOB failure messages).
@@ -483,7 +483,7 @@ function treeShakeBuiltins(prog: Program, o: Opt): void {
 // Live imports keep their HOST_IMPORTS order.
 function dropDeadHostImports(prog: Program, o: Opt): void {
   const live = HOST_IMPORTS.filter(n =>
-    n === "ef_perform" ? performsAnyOp(prog) :
+    n === "ef_perform" ? collectEffectOps(prog).hasPerform :
     n === "ef_fail" ? true :
     n === "ef_trace" ? DBGTRACE :
     n === "ef_binop" ? o.usedBuiltins.has("+") || o.usedBuiltins.has("<") ||
