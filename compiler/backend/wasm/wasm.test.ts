@@ -81,7 +81,7 @@ test("pipeline phases run standalone (init-order/TDZ guard)", () => {
     const {prog, checked} = prepare("x :: 1;\ns :: \"a\";\npi :: PI;\nl :: len;\nx;");
     const ir = toCps(prog, checked.stamps);
     const d = discover(ir, prog);
-    const o = optimize(prog, checked.stamps);
+    const o = optimize(prog, d, checked.stamps);
     const plan = planIr(ir);
     const ix = assignIndices(ir, plan, o);
     const lay = layoutStatics(d, ix, o, plan); // the batch-A TDZ site
@@ -192,7 +192,7 @@ describe("wasm effect codegen regressions", () => {
   });
 
 });
-describe("wasm host-import elimination (OPT_PASSES: dropDeadHostImports)", () => {
+describe("wasm host-import elimination (dropDeadHostImports)", () => {
   test("effect-free program with no served builtins: no host imports", () => {
     const src = "x := 1; i := 0; while (i < 5) { x = x + i; i = i + 1 }; x";
     assertModule(compile(src));
@@ -213,6 +213,15 @@ describe("wasm host-import elimination (OPT_PASSES: dropDeadHostImports)", () =>
     // reference ef_fail, so binaryen may drop the import.
     expect(importsOf("sub([1], 0, 9)")).toContain("ef_fail");
     expect(importsOf("get([1], 0)")).toContain("ef_fail");
+  });
+
+  test("handler-only ops appear in source order without requiring ef_perform", () => {
+    const pre = prepare("Op :: effect(): i64; handle { 1 } case Op() => k { 7 }");
+    const {sourceOps, ops, bytes} = compileWithOpsPrepared(pre);
+    expect(sourceOps).toEqual(["Op"]);
+    expect(ops).toContain("Println");
+    expect(ops.at(-1)).toBe("Op");
+    expect(WebAssembly.Module.imports(new WebAssembly.Module(bytes)).map(i => i.name)).not.toContain("ef_perform");
   });
 
   test("an effect use keeps ef_perform imported (any op, even under a handler)", () => {

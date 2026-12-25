@@ -149,6 +149,9 @@ export type Discovery = {
   // K_RET cells only and emitDispatch can skip the handler
   // case-table scan.
   hasHandle: boolean,
+  // Source order excludes pre-seeding. A handler alone needs no host call.
+  sourceOps: string[],
+  hasPerform: boolean,
   // Effect op table: builtin ops pre-seeded (analysis.ts EFFECT_OPS,
   // builtins.ts table order); the program's performed/handled ops intern in
   // first-appearance AST order (insertion order = the op table order).
@@ -156,22 +159,12 @@ export type Discovery = {
   effOpIds: Map<string, number>,
 };
 
-// Phase 2 — module-level optimization facts (OPT_PASSES at the bottom of
-// wasm_pipeline.ts). Ordered passes over the program; each records facts the
-// emitters consume, and the IndexRegistrar assigns every defined function's
-// funcref index at its definition site (starting after the live imports).
+// Phase 2 — builtin and host imports needed by the module.
 export type Opt = {
-  // Builtins referenced as VALUES (analysis.ts builtinValueUses —
-  // treeShakeBuiltins): $CLO pool closures are emitted only for these;
-  // call-only builtins are called directly via builtinFnIdx instead, and
-  // operator trampolines exist only when the operator is value-referenced.
+  // Pool closures for first-class references and dynamic operators.
   valueBuiltins: Set<string>,
-  // Builtins the program references at all (values + call sites,
-  // shadowing-correct): layoutStatics/emitBuiltins emit only these.
+  // Trampolines for referenced builtins, excluding inline-only operators.
   usedBuiltins: Set<string>,
-  // The checker's stamps table (Checked.stamps), threaded for
-  // treeShakeBuiltins' numKind lookups.
-  numKinds?: readonly ({numKind?: string} | undefined)[],
   // Live host imports (dropDeadHostImports) — a subset of HOST_IMPORTS in
   // original order — and each name's funcref index. Defined functions
   // register through the IndexRegistrar (wasm_types.ts), each at its

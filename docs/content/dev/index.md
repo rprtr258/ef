@@ -94,7 +94,7 @@ behaviour.
   <!-- frontend artifacts bus: both lanes consume Program + Checked + analysis
        output (exec seeds builtinRefs; both pipelines run checkProgram once
        before the backend, and the
-       OPT_PASSES tree-shake via builtinRefs/builtinValueUses).
+       optimize tree-shakes via classifyBuiltinRefs).
        Declared last: SVG paints in document order, so the wires must come
        after the lane panels or the panels cover the lane-entry arrowheads. -->
   <path class="arrow" marker-end="url(#arr)" d="M664 156 H112 V188"/>

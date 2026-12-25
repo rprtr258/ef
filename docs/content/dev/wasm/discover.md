@@ -17,7 +17,9 @@ reads — so discovery consumes the stamps as-is.
    numbering when an effect crosses the boundary. Discovery is *syntactic* —
    "which op names does the text mention", handled ops included (see
    [Analysis](../analysis.md#two-kinds-of-which-ops) for the semantic
-   counterpart).
+   counterpart). `compileWithOps` returns the source names separately as
+   `sourceOps` for the playground. The same walk records `hasPerform`
+   so a handler alone does not keep the `ef_perform` import live.
 3. **Handler presence.** A pre-scan records whether the program has handlers
    at all: handler-free programs get continuation chains with no case-table
    scan in dispatch.

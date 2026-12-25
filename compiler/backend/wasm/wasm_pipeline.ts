@@ -41,7 +41,9 @@ function newIndexRegistrar(impCount: number): IndexRegistrar {
 // --- phase functions ---------------------------------------------------------
 
 export function discover(ir: CIr, prog: Program): Discovery {
+  const {ops, hasPerform} = collectEffectOps(prog);
   const d: Discovery = {
+    sourceOps: ops, hasPerform,
     numLits: new Map(),
     strLits: new Set(),
     hasHandle: false,
@@ -51,7 +53,7 @@ export function discover(ir: CIr, prog: Program): Discovery {
   // above; the program's performed/handled ops intern in first-appearance
   // order — the op table the host's interpretation and the perform walks
   // share.
-  for (const op of collectEffectOps(prog).ops)
+  for (const op of ops)
     if (!d.effOpIds.has(op)) d.effOpIds.set(op, d.effOpIds.size);
   // Literal + handle collection over the IR (field names ride strLits for
   // the OOB failure messages).
@@ -147,17 +149,19 @@ export function discover(ir: CIr, prog: Program): Discovery {
   return d;
 }
 
-export function optimize(prog: Program, numKinds?: readonly ({numKind?: string} | undefined)[]): Opt {
-  const o: Opt = {
-    valueBuiltins: new Set(),
-    usedBuiltins: new Set(),
-    numKinds,
-    liveImports: [...HOST_IMPORTS],
-    impIdx: new Map(HOST_IMPORTS.map((n, i): [string, number] => [n, i])),
+export function optimize(prog: Program, d: Discovery, numKinds: readonly ({numKind?: string} | undefined)[]): Opt {
+  const {refs, values} = classifyBuiltinRefs(prog, numKinds);
+  // Only dynamically dispatched operators need trampolines. Every other
+  // referenced builtin needs one even when all its calls are direct.
+  for (const name of refs)
+    if (OPERATOR_OPS.has(name) && !values.has(name)) refs.delete(name);
+  const liveImports = dropDeadHostImports(refs, d.hasPerform);
+  return {
+    usedBuiltins: refs,
+    valueBuiltins: values,
+    liveImports,
+    impIdx: new Map(liveImports.map((n, i) => [n, i])),
   };
-  for (const pass of OPT_PASSES)
-    pass(prog, o);
-  return o;
 }
 
 export function assignIndices(ir: CIr, plan: Plan, o: Opt): Indices {
@@ -240,8 +244,8 @@ export function layoutStatics(d: Discovery, ix: Indices, o: Opt, plan: Plan): La
   for (const v of d.strLits)
     lay.strStatics.set(v, newStatic({t: "str", s: v}));
   // Builtin closures: $CLO {fnIdx, env = null, fsize = params + map-like
-  // extras} — only VALUE-referenced builtins get one (treeShakeBuiltins +
-  // builtinValueUses): call-only builtins are called directly via
+  // extras} — only VALUE-referenced builtins get one (see
+  // classifyBuiltinRefs): call-only builtins are called directly via
   // builtinFnIdx, so no closure object is materialized.
   for (const bi of BUILTINS) {
     if (!o.valueBuiltins.has(bi.name)) continue;
@@ -445,53 +449,19 @@ export function buildModule(m: binaryen.Module, o: Opt, lay: Layout, funcs: Fn[]
   // module through DOM-lib WebAssembly typings that require that distinction.
   return bytes as Uint8Array<ArrayBuffer>;
 }
-// --- module-level optimization pipeline ---------------------------------------
 
-// Ordered passes over the program (run in optimize()); each records facts the
-// emitters consume. Funcref indices are assigned by the IndexRegistrar at the
-// definition sites, not here (dataflow: assignIndices takes Opt). The AST
-// walks themselves live in analysis.ts (shared with
-// interpreter-side consumers); planned for this seam: helper-function
-// reachability, function-body dedup.
-const OPT_PASSES: ((prog: Program, o: Opt) => void)[] = [
-  treeShakeBuiltins,
-  dropDeadHostImports,
-];
-
-// Marks every builtin the program references as a value (analysis.ts
-// builtinRefs — shadowing-correct, checker-mirroring binding order):
-// layoutStatics/emitBuiltins emit only these.
-function treeShakeBuiltins(prog: Program, o: Opt): void {
-  o.valueBuiltins = classifyBuiltinRefs(prog, o.numKinds).values;
-  const {refs} = classifyBuiltinRefs(prog, o.numKinds);
-  // Trampolines: every referenced non-operator (their direct call sites
-  // still call them); operators only when used as values, since operator
-  // call sites compile inline.
-  o.usedBuiltins = new Set([...refs].filter(n => o.valueBuiltins.has(n) || !OPERATOR_OPS.has(n)));
-}
-
-// Drops dead host imports: a builtin-served import is live iff its builtin
-// is in usedBuiltins (treeShakeBuiltins — shadowing-correct); ef_perform is
-// live iff the program contains any perform node (analysis.ts performsAnyOp
-// — any op, even inside a handler's body or a case body; handlers don't
-// prove non-performance); ef_fail stays live at this pass level — proving it
-// dead needs reachability analysis over the bounds checks in
-// get/len/head/tail/set AND the inline index/field-access bounds checks
-// (the binaryen shrink pass performs the proof downstream for modules whose
-// unreferenced code it can see through, e.g. operator-only programs with no
-// bounds checks left).
-// Live imports keep their HOST_IMPORTS order.
-function dropDeadHostImports(prog: Program, o: Opt): void {
+// Preserve import order. Bounds checks can call ef_fail even without any
+// builtin references, so leave that reachability proof to Binaryen.
+function dropDeadHostImports(usedBuiltins: Set<string>, hasPerform: boolean): string[] {
   const live = HOST_IMPORTS.filter(n =>
-    n === "ef_perform" ? collectEffectOps(prog).hasPerform :
+    n === "ef_perform" ? hasPerform :
     n === "ef_fail" ? true :
     n === "ef_trace" ? DBGTRACE :
-    n === "ef_binop" ? o.usedBuiltins.has("+") || o.usedBuiltins.has("<") ||
-      o.usedBuiltins.has(">") || o.usedBuiltins.has("<=") || o.usedBuiltins.has(">=") :
+    n === "ef_binop" ? usedBuiltins.has("+") || usedBuiltins.has("<") ||
+      usedBuiltins.has(">") || usedBuiltins.has("<=") || usedBuiltins.has(">=") :
     Object.hasOwn(BUILTIN_IMPORTS, n) &&
-      o.usedBuiltins.has(BUILTIN_IMPORTS[n]));
+      usedBuiltins.has(BUILTIN_IMPORTS[n]));
   if (DBGEMIT)
-    console.error("dropDeadHostImports:", JSON.stringify(live), "used:", [...o.usedBuiltins].join(","));
-  o.liveImports = live;
-  o.impIdx = new Map(live.map((n, i): [string, number] => [n, i]));
+    console.error("dropDeadHostImports:", JSON.stringify(live), "used:", [...usedBuiltins].join(","));
+  return live;
 }

@@ -1,8 +1,9 @@
 # Optimize
 
-Second phase of the [backend pipeline](index.md#pipeline): a fixed pass list
-over the program, each pass reading the program and the
-[discovery](discover.md) record and producing its own artifact.
+The second phase of the [backend pipeline](index.md#pipeline) computes
+the builtin and host import tables in order. It reads `hasPerform` from
+[discovery](discover.md) and uses the checker’s numeric stamps to identify
+operators that compile inline.
 
 | Pass | Job |
 |------|-----|
