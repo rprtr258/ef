@@ -50,6 +50,8 @@ export const BUILTIN_NAMES: ReadonlySet<string> =
 // them still appear. For whole-program semantics (which ops escape to the
 // runner), see types.ts's Checked.unhandled, computed by the checker's own
 // ops-minus-handled tracking; `ef types` prints that instead.
+// A handler can mention an op without performing it. Only a perform
+// anywhere in the tree (including a handled one) needs the host import.
 export function collectEffectOps(prog: Program): {ops: string[], hasPerform: boolean} {
   const ops = new Set<string>();
   let hasPerform = false;
@@ -66,6 +68,8 @@ export function collectEffectOps(prog: Program): {ops: string[], hasPerform: boo
   return {ops: [...ops], hasPerform};
 }
 
+// Wasm needs both sets. Direct calls need no closure, except for unstamped
+// operators which dispatch through a dynamic trampoline.
 export function classifyBuiltinRefs(
   prog: Program,
   numKinds?: readonly ({numKind?: string} | undefined)[],
@@ -78,15 +82,13 @@ export function classifyBuiltinRefs(
   };
   const used = new Set<string>();
   const values = new Set<string>();
-  // inCallee: the sym sits in an app's callee position — a direct call
-  // site, not a value reference. Only non-callee positions are value uses.
-  const walk = (id: ExprID, sc: Sc, inCallee = false): void => {
+  const walk = (id: ExprID, sc: Sc, directCallee = false): void => {
     const e = prog.nodes[id];
     switch (e.t) {
       case "sym":
-        if (!bound(sc, e.v) && BUILTINS.some(b => b.name === e.v)) {
+        if (BUILTIN_NAMES.has(e.v) && !bound(sc, e.v)) {
           used.add(e.v);
-          if (!inCallee) values.add(e.v);
+          if (!directCallee) values.add(e.v);
         }
         break;
       case "lambda": {
@@ -110,20 +112,9 @@ export function classifyBuiltinRefs(
       case "as": case "perform":
         break; // children only — see exprChildren
       case "app": {
-        // A builtin sym in callee position is a direct call, not a value
-        // use; any other callee shape (lambda, app, ...) walks normally.
-        // Exception: an operator site the checker left unstamped (no
-        // numKind in the stamps table — polymorphic operands via the escape
-        // hatch). The interpreter dispatches those by value at runtime; the
-        // wasm backend needs the operator's dynamic trampoline, which only
-        // exists when the operator counts as a value use.
         const fn = prog.nodes[e.fn];
-        if (fn.t === "sym") {
-          if (OPERATOR_OPS.has(fn.v) && numKinds?.[id]?.numKind === undefined) values.add(fn.v);
-          walk(e.fn, sc, true);
-        } else {
-          walk(e.fn, sc);
-        }
+        const dynamic = fn.t === "sym" && OPERATOR_OPS.has(fn.v) && numKinds?.[id]?.numKind === undefined;
+        walk(e.fn, sc, !dynamic);
         for (const a of e.args)
           walk(a, sc);
         return;

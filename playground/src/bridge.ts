@@ -14,7 +14,6 @@ import lint, {lintMessage} from "compiler/frontend/lint/index.ts";
 import {isUnitEntry, prepare, prepareStaged, type EffectInterp} from "compiler/frontend/pipeline.ts";
 import {num, show, type Cont, type Outcome, type Value} from "compiler/env.ts";
 import {KEYWORDS, ONE, TWO, lex, ParseError} from "compiler/frontend/lexer.ts";
-import {collectEffectOps} from "compiler/frontend/analysis.ts";
 import {compileWithOps} from "compiler/backend/wasm/wasm.ts";
 import {runModule} from "compiler/backend/wasm/wasm_run.ts";
 
@@ -90,12 +89,12 @@ export function topLevelEffs(src: string): string[] {
 export type RunResult = {value: Value, type: Type, ops: string[]};
 
 // Wasm backend emit (parse → check → CPS codegen → binaryen shrink). Reported
-// ops are the performed/handled set — the same typecheck byproduct `run`
+// ops are the performed/handled set — the same discovery result `run`
 // shows — not the wasm op table (which pre-seeds every builtin op).
 export async function buildWasm(src: string): Promise<{bytes: Uint8Array, ops: string[]}> {
   const pre = prepare(src); // rejects parse/type errors before compile runs
-  const {bytes} = compileWithOps(pre);
-  return {bytes, ops: collectEffectOps(pre.prog).ops};
+  const {bytes, sourceOps} = compileWithOps(pre);
+  return {bytes, ops: sourceOps};
 }
 
 // Run the program on the wasm backend: compile (parse → check → CPS codegen →
@@ -109,9 +108,9 @@ export async function buildWasm(src: string): Promise<{bytes: Uint8Array, ops: s
 export function runWasmProgram(src: string, out: (s: string) => void): RunResult {
   const pre = prepare(src);
   const type = pre.checked.lastType;
-  const {bytes, ops} = compileWithOps(pre);
+  const {bytes, ops, sourceOps} = compileWithOps(pre);
   const value = runModule(bytes, ops, browserInterp(out));
-  return {value, type, ops: collectEffectOps(pre.prog).ops};
+  return {value, type, ops: sourceOps};
 }
 
 // --- structure ------------------------------------------------------------

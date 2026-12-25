@@ -22,7 +22,7 @@ right away — before any codegen, the same check the interpreter's
 | Phase | Reads | Produces | Job |
 |-------|-------|----------|-----|
 | [`discover`](discover.md) | `Program` (pre-checked by the caller) | `Discovery` | intern effect ops into the op table (returned to the host so both agree on op numbering); handler-presence pre-scan; the scope/slot/literal/split-site walk over the whole program |
-| [`optimize`](optimize.md) | `Program` | `Opt` | `OPT_PASSES`: `treeShakeBuiltins` (emit only referenced builtins) and `dropDeadHostImports` (live host-import set — funcref index assignment derives from it) |
+| [`optimize`](optimize.md) | `Program`, `Discovery`, checker stamps | `Opt` | classify referenced builtins and determine live host imports before funcref index assignment |
 | [`assignIndices`](indices.md) | `Discovery`, `Opt` | `Indices` | funcref table indices: helpers, lambdas, builtins, case fns, main; perform/handle spill slots |
 | [`layoutStatics`](layout.md) | `Discovery`, `Indices`, `Opt` | `Layout` | static literal globals — nums, strings, bools, `PI`, per-handle case tables — each initialized by a GC constant expression at instantiation |
 | [`emit`](emit.md) | all of the above | `Fn[]` | one local `Emit` context; `expr()` + the statement/effect emitters; order: helpers → lambdas → case fns → builtin trampolines → main (+ thunks) |

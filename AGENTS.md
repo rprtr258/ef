@@ -175,12 +175,11 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
    parser-types-only leaf module importable by both backends (module init
    order is order-independent — the graph is acyclic; see AGENTS.md's
    "Acyclic module graph"): `BUILTINS`/`EFFECT_OPS` surface
-   tables (static, sync enforced by `analysis.test.ts`), `performsAnyOp`,
-   `collectEffectOps` (op discovery in wasm op-table order), `builtinRefs`
-   (shadowing-correct builtin references; binding order mirrors the
-   checker). Consumed by backend/wasm/wasm_pipeline.ts's OPT_PASSES and eval.ts's exec
-   (per-call env seeding); the rows also surface via `ef types`'s result
-   line.
+   tables (static, sync enforced by `analysis.test.ts`),
+   `collectEffectOps` (source ops in first-appearance order and perform
+   presence), `classifyBuiltinRefs` (all references and value uses in one
+   scope-aware walk). Wasm discovery and optimization share these results.
+   The interpreter uses `builtinRefs` for per-call env seeding.
 7. **`frontend/cps_ir.ts`** — the higher-order CPS IR, the single intermediate
    representation both backends consume: explicit continuations (`letk`
    binds a continuation λv.body; tail positions name their continuation as
@@ -270,7 +269,7 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
    keeps collisions impossible), then evaluates and returns `{value,
    lastType, lastIsExpr}`; `run(src, interp?)` is a one-shot `exec`.
 11. **`backend/wasm/wasm.ts`** — WebAssembly backend: CPS IR → wasm codegen (defunctionalizing
-   the same term eval.ts interprets), OPT_PASSES seam (tree-shaking, dead host-import
+   the same term eval.ts interprets), optimization (tree-shaking, dead host-import
    elimination), in-process binaryen shrink pass. Split into strictly-layered
    sub-modules in the same directory (no import cycles; design doc at the top of
    `wasm.ts`): **`wasm_types.ts`** (GC shape types, Ctx, ValueRef/StaticDesc
@@ -280,7 +279,7 @@ suspension/arrKind emission over an exhaustive `Expr` switch — widths come
    **`wasm_body.ts`** (Buf + Fn body-emission primitives, the `Indices`
    funcref-index plan and its `register` writer),
    **`wasm_pipeline.ts`** (discover/optimize/assignIndices/layoutStatics/
-   buildModule + OPT_PASSES), **`wasm_term.ts`** (the IR-term walker:
+   buildModule), **`wasm_term.ts`** (the IR-term walker:
    emitTerm + the mutually recursive perform/handle/thunk emitters),
    **`wasm_term_walk.ts`** (the Walk state, scope resolution, the
    atom/frame primitives and the thunk/cell builders — the layer below

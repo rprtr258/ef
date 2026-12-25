@@ -438,7 +438,7 @@ export function exec(prog: Program, ctx: Ctx, checked: Checked, trace?: RunTrace
   // never overwrites anything). ctx.args seeds the run-scoped `args`
   // builtin. CPS natives seed here too — their impls live in this module,
   // so builtins.ts's seedBuiltins cannot bind them.
-  const {refs} = classifyBuiltinRefs(prog, ctx.checked.stamps);
+  const {refs} = classifyBuiltinRefs(prog);
   seedBuiltins(ctx.env, refs, ctx.args);
   for (const name of NATIVE_BUILTINS)
     if (refs.has(name) && !ctx.env.vars.has(name))

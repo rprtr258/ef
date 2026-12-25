@@ -18,10 +18,9 @@ stay in sync with the builtin table.
 | `OPERATOR_OPS` | set of op names | checker (stamping), wasm emitter | the operator surface (`+ - * % neg < > …`); sites the checker leaves unstamped fall back to the wasm dynamic trampoline |
 | `EFFECT_OPS` | name list, op-table order | wasm op table | the 7 builtin effects, seeded at opids `0..n-1`; program ops intern after them |
 | `BUILTINS` | `{name, params}` list | wasm builtins | the fixed-arity ABI both backends agree on |
-| `performsAnyOp` | `Program → bool` | fast paths | does any subtree contain a `perform` |
-| `collectEffectOps` | `Program → string[]` | wasm discovery | ops the program performs or handles, in first-appearance order (= wasm op-table order); **syntactic** — handled ops included |
-| `builtinRefs` | `Program → Set<string>` | `exec` env seeding, wasm tree-shaking | shadowing-correct builtin references; binding order mirrors the checker |
-| `builtinValueUses` | `Program → Set<string>` | wasm layout | builtins referenced as *values* (passed around, not called) |
+| `collectEffectOps` | `Program → {ops, hasPerform}` | wasm discovery | names performed or handled in first-appearance order, plus whether any expression performs an op |
+| `builtinRefs` | `Program → Set<string>` | interpreter | builtin names for environment seeding |
+| `classifyBuiltinRefs` | `(Program, stamps) → {refs, values}` | wasm optimization | collects all builtin references and the subset requiring closures or dynamic operator dispatch in one scope-aware walk |
 
 <svg class="dgm" viewBox="0 0 720 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="analysis feeds both backends">
   <defs>
@@ -37,7 +36,7 @@ stay in sync with the builtin table.
   <text x="182" y="159" text-anchor="middle" class="faint">exec: fail-fast · seed builtinRefs</text>
   <rect class="box" x="388" y="120" width="300" height="52" rx="8"/>
   <text x="538" y="141" text-anchor="middle">wasm backend</text>
-  <text x="538" y="159" text-anchor="middle" class="faint">OPT_PASSES: tree-shake · drop dead imports</text>
+  <text x="538" y="159" text-anchor="middle" class="faint">tree-shake · drop dead imports</text>
   <path class="arrow" marker-end="url(#arra)" d="M300 76 V96 H182 V116"/>
   <path class="arrow" marker-end="url(#arra)" d="M420 76 V96 H538 V116"/>
   <text x="32" y="190" class="faint">whole-program "which ops escape to the runner" is NOT here — that is the checker's Checked.unhandled</text>

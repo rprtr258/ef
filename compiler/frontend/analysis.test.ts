@@ -118,7 +118,14 @@ describe("builtinRefs (tree-shake pass)", () => {
   });
 });
 
-describe("builtinValueUses (pool-closure / operator-trampoline split)", () => {
+describe("classifyBuiltinRefs (pool-closure / operator-trampoline split)", () => {
+  test("only unstamped operators need dynamic dispatch", () => {
+    const prog = parseProgram("1 + 2");
+    const stamps = prog.nodes.map(e => e.t === "app" ? {numKind: "i64"} : undefined);
+    expect(classifyBuiltinRefs(prog, stamps)).toEqual({refs: new Set(["+"]), values: new Set()});
+    expect(classifyBuiltinRefs(prog).values).toEqual(new Set(["+"]));
+  });
+
   test("callee position is a call site, not a value use", () => {
     expect(vals("len(map(fn(x) { x }, [1]))")).toEqual(new Set());
   });

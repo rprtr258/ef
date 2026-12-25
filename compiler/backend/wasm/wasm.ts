@@ -170,7 +170,7 @@ export function compile(pre: Prepared): Uint8Array<ArrayBuffer> {
 // them (runWasm's entrypoint gate, the CLI's `ef wasm`, the playground's
 // run/build) prepare once and hand the record on; the compile seam itself
 // re-parses nothing.
-function pipeline(pre: Prepared, interp?: EffectInterp): {mod: binaryen.Module, ops: string[], o: Opt, lay: Layout, funcs: Fn[]} {
+function pipeline(pre: Prepared, interp?: EffectInterp): {mod: binaryen.Module, ops: string[], sourceOps: string[], o: Opt, lay: Layout, funcs: Fn[]} {
   // `pre.checked` fills the stamps side-table the phases read (`numKind` on
   // literals, `div` on applications of `/`; `idx` is a parser field on the
   // node) and rides into the wasm pipeline as the numeric-entry
@@ -195,21 +195,21 @@ function pipeline(pre: Prepared, interp?: EffectInterp): {mod: binaryen.Module, 
   // Phase pipeline (free functions over plain artifact records),
   // then emission (one local Emit context) and assembly.
   const d = discover(ir, prog);
-  const o = optimize(prog, checked.stamps);
+  const o = optimize(prog, d, checked.stamps);
   const plan = planIr(ir, (t) => uniDeepRes(checked.uni, t));
   const ix = assignIndices(ir, plan, o);
   const lay = layoutStatics(d, ix, o, plan);
   const funcs = emit(ir, d, o, ix, lay, plan);
-  return {mod, ops: [...d.effOpIds.keys()], o, lay, funcs};
+  return {mod, ops: [...d.effOpIds.keys()], sourceOps: d.sourceOps, o, lay, funcs};
 }
 
-export function compileWithOps(pre: Prepared, interp?: EffectInterp): {bytes: Uint8Array<ArrayBuffer>, ops: string[]} {
-  const {mod, ops, o, lay, funcs} = pipeline(pre, interp);
+export function compileWithOps(pre: Prepared, interp?: EffectInterp): {bytes: Uint8Array<ArrayBuffer>, ops: string[], sourceOps: string[]} {
+  const {mod, ops, sourceOps, o, lay, funcs} = pipeline(pre, interp);
   // The ops table rides in the module itself (ef_ops custom section — see
   // wasm_run.ts), so the emitted binary is self-contained: no sidecar, and
   // `ef runwasm <out>.wasm` runs without recompiling.
   mod.addCustomSection(OP_SECTION, new TextEncoder().encode(JSON.stringify(ops)));
-  return {bytes: buildModule(mod, o, lay, funcs), ops};
+  return {bytes: buildModule(mod, o, lay, funcs), ops, sourceOps};
 }
 
 // The shipped module (post binaryen shrink, validated) as WAT text — the

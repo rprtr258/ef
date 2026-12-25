@@ -1,7 +1,6 @@
 // One program-preparation seam for the frontend's consumers in compiler/ —
-// both backends, the CLI's types view, the LSP, the REPL, and the tests
-// (the playground consumes it too, except its buildWasm path, which parses
-// once for ops collection): parse, then typecheck against an optional
+// both backends, the CLI's types view, the LSP, the REPL, the tests,
+// and the playground. Parse, then typecheck against an optional
 // accumulator (the REPL accumulate protocol) — prepare throws,
 // prepareStaged reports the failing stage, runLine composes prepare + exec
 // into the one REPL line protocol. Consumers add their own passes on top of
