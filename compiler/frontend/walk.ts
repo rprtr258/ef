@@ -66,21 +66,15 @@ export function forEachBinder(
   }
 }
 
-// Pre-order visitor over every top-level item's expression tree: visit runs
-// on a node before its children (exprChildren order). visit returns whether
-// to keep walking — returning false stops the whole walk: the node's
-// children and all remaining nodes are skipped.
-export function visitExprs(
-  prog: Program,
-  visit: (e: Expr, id: ExprID) => boolean,
-): void {
-  const go = (id: ExprID): boolean => {
+// Visit each expression before its children, in exprChildren order.
+export function* visitExprs(prog: Program): Generator<Expr> {
+  function* go(id: ExprID): Generator<Expr> {
     const e = prog.nodes[id];
-    if (!visit(e, id)) return false;
+    yield e;
     for (const k of exprChildren(e))
-      if (!go(k)) return false;
-    return true;
+      yield* go(k);
   };
   for (const it of prog.items)
-    if ("e" in it && !go(it.e)) return;
+    if ("e" in it)
+      yield* go(it.e);
 }

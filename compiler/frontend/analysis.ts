@@ -53,7 +53,7 @@ export const BUILTIN_NAMES: ReadonlySet<string> =
 export function collectEffectOps(prog: Program): {ops: string[], hasPerform: boolean} {
   const ops = new Set<string>();
   let hasPerform = false;
-  visitExprs(prog, e => {
+  for (const e of visitExprs(prog)) {
     if (e.t === "perform") {
       hasPerform = true;
       ops.add(e.op);
@@ -62,8 +62,7 @@ export function collectEffectOps(prog: Program): {ops: string[], hasPerform: boo
         if (cse.op !== "Return")
           ops.add(cse.op);
     }
-    return true;
-  });
+  }
   return {ops: [...ops], hasPerform};
 }
 
