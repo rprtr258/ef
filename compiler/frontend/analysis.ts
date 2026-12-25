@@ -143,12 +143,9 @@ function classifyBuiltinRefs(prog: Program, numKinds?: readonly ({numKind?: stri
           walk(stmt, s);
         return;
       }
-      case "let":
+      case "let": case "dlet":
         // The binding is already in sc before the value, mirroring emission:
         // `len :: len` reads the slot, not the builtin.
-        forEachBinder(e, prog.locs[id]?.start, n => sc.names.add(n));
-        break;
-      case "dlet":
         forEachBinder(e, prog.locs[id]?.start, n => sc.names.add(n));
         break;
       case "assign": case "if": case "while": case "arr": case "field":
