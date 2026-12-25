@@ -29,7 +29,7 @@ export const OP_NE = "!=";
 export const OP_NOT = "not";
 
 // Strict numeric arithmetic: both operands must share a width. `+` is not
-// here — it is overloaded with string concatenation (types.ts plusType).
+// here — it is overloaded with string concatenation (types.ts arithmetic).
 export const ARITH_OPS: ReadonlySet<string> = new Set([OP_SUB, OP_MUL, OP_DIV, OP_REM]);
 // Ordering comparisons; equality requires operands to share a type.
 export const CMP_OPS: ReadonlySet<string> = new Set([OP_LT, OP_GT, OP_LE, OP_GE]);

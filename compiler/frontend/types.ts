@@ -1,6 +1,6 @@
 import type {Expr, ExprID, Program, TypeTok} from "./parser.ts";
 import {BUILTIN_TABLE} from "../builtin_table.ts";
-import {ARITH_OPS, CMP_OPS, EQ_OPS, OP_ADD, OP_DIV, OP_NEG, OP_NOT} from "../ops.ts";
+import {STAMPED_OPS, CMP_OPS, EQ_OPS, OP_ADD, OP_DIV, OP_NEG, OP_NOT} from "../ops.ts";
 import {TANY, TBOOL, TFLOAT, TINT, TUNIT, TSTR, rowOf, tArr, tFun, tTup, type EffectSig} from "../prims.ts";
 import {BUILTIN_NAMES} from "./analysis.ts";
 import {showT, TypeError_} from "./type_display.ts";
@@ -182,22 +182,29 @@ function inferWith(id: ExprID, expected: TupT, env: Env, effs: Effs, ctx: CheckC
   return infer(id, env, effs, ctx);
 }
 
-// Parse a `.N` numeric field name into an index, or null if `name` isn't numeric.
-function fieldIndex(name: string): number | null {
-  return /^[0-9]+$/.test(name) ? Number(name) : null;
+// Resolve named and positional fields to the index both backends use.
+function resolveField(id: ExprID, obj: Type, name: string, ctx: CheckContext): Type {
+  const pos = /^[0-9]+$/.test(name) ? Number(name) : null;
+  if (obj.tag === "arr") {
+    if (pos === null) throw new TypeError_(`arrays use .N indexing, not .${name}`);
+    (ctx.stamps[id] ??= {}).fieldIdx = pos;
+    return obj.elem;
+  }
+  if (obj.tag !== "tup")
+    throw new TypeError_(`field access on non-record type: ${showT(obj)}`);
+  const idx = pos ?? obj.fields.findIndex(f => f.name === name);
+  if (idx < 0) throw new TypeError_(`tuple has no field .${name}`);
+  if (idx >= obj.fields.length)
+    throw new TypeError_(`.${name} out of range for tuple of ${obj.fields.length}`);
+  (ctx.stamps[id] ??= {}).fieldIdx = idx;
+  return obj.fields[idx].type;
 }
 
-// Operator classifications (ARITH_OPS/CMP_OPS/EQ_OPS) are hosted in ops.ts.
-// The checker special-cases them in `infer` instead of the generic
-// function-application path; `+` is dispatched separately (see `plusType`).
 function isNum(t: Type): t is Prim {
   return t.tag === "prim" && NUMERIC_NAMES.has(t.name as NumName);
 }
 
 const ANY_ARITH = "any is not a numeric width — concrete widths required for arithmetic";
-// `==` / `!=` are special-cased in `infer` (see EQ_OPS): they are NOT installed
-// as ordinary `(any, any) -> bool` function bindings, so they can't be used as
-// first-class values and can't silently compare unrelated types.
 
 // Numeric op result under strict same-type arithmetic: untyped literals
 // (`int`/`float` names) are num types that take the other side's concrete
@@ -237,34 +244,21 @@ function numericResult(u: Unifier, ra: Type, rb: Type, op: string): Type {
   throw new TypeError_(`${op}: ${showT(ra)} and ${showT(rb)} are different numeric widths (use @as to convert)`);
 }
 
-// Unify two operand types under a numeric op and return the widened result
-// (float if either side is float, else int; `any` if either is `any`).
-function numeric(u: Unifier, a: Type, b: Type, op: string): Type {
+// Numeric operators and string concatenation share operand resolution and
+// width tracking. Only + accepts strings.
+function arithmetic(u: Unifier, a: Type, b: Type, op: string): Type {
   touchNumericVar(u, a);
   touchNumericVar(u, b);
   const ra = uniRes(u, a), rb = uniRes(u, b);
   if (ra.tag === "any" || rb.tag === "any") throw new TypeError_(ANY_ARITH);
-  return numericResult(u, ra, rb, op);
-}
-
-// `+` is overloaded: num+num (strict same-width, untyped literals flex) or
-// string+string -> string. Mixed (`"a" + 1`) is a type error. `any` on either
-// side stays `any`.
-function plusType(u: Unifier, a: Type, b: Type): Type {
-  touchNumericVar(u, a);
-  touchNumericVar(u, b);
-  const ra = uniRes(u, a), rb = uniRes(u, b);
-  if (ra.tag === "any" || rb.tag === "any") throw new TypeError_(ANY_ARITH);
-  const sa = isNum(ra), sb = isNum(rb);
-  if (sa && sb) return numericResult(u, ra, rb, OP_ADD);
-  const stra = ra.tag === "prim" && ra.name === "string";
-  const strb = rb.tag === "prim" && rb.name === "string";
-  if (stra && strb) return TSTR;
-  if (sa && rb.tag === "var") { uniUnify(u, rb, ra); return ra; }
-  if (sb && ra.tag === "var") { uniUnify(u, ra, rb); return rb; }
-  if (stra && rb.tag === "var") { uniUnify(u, rb, ra); return ra; }
-  if (strb && ra.tag === "var") { uniUnify(u, ra, rb); return rb; }
-  if (ra.tag === "var" && rb.tag === "var") { uniUnify(u, ra, rb); return uniRes(u, ra); }
+  if (op !== OP_ADD) return numericResult(u, ra, rb, op);
+  if ((isNum(ra) || ra.tag === "var") && (isNum(rb) || rb.tag === "var"))
+    return numericResult(u, ra, rb, op);
+  const leftString = ra.tag === "prim" && ra.name === "string";
+  const rightString = rb.tag === "prim" && rb.name === "string";
+  if (leftString && rightString) return TSTR;
+  if (leftString && rb.tag === "var") { uniUnify(u, rb, ra); return ra; }
+  if (rightString && ra.tag === "var") { uniUnify(u, ra, rb); return rb; }
   throw new TypeError_(`+: ${showT(ra)} and ${showT(rb)} are not both numeric or both string`);
 }
 
@@ -288,20 +282,9 @@ function hasPerformOutsideLambdas(nodes: Expr[], root: ExprID): boolean {
 // shadowed — so the gate over-approximates referencing and can only fire
 // more, never less.
 function caseReferencesK(nodes: Expr[], name: string, root: ExprID): boolean {
-  let found = false;
-  // Pre-order DFS through exprChildren, stopping at the first occurrence.
-  const go = (id: ExprID): boolean => {
-    const e = nodes[id];
-    if (e.t === "sym" && e.v === name) {
-      found = true;
-      return false;
-    }
-    for (const k of exprChildren(e))
-      if (!go(k)) return false;
-    return true;
-  };
-  go(root);
-  return found;
+  const e = nodes[root];
+  if (e.t === "sym") return e.v === name;
+  return exprChildren(e).some(id => caseReferencesK(nodes, name, id));
 }
 
 // Record the inferred type and anchor errors at the innermost expression.
@@ -319,7 +302,6 @@ function infer(id: ExprID, env: Env, effs: Effs, ctx: CheckContext, e: Expr = ct
 }
 
 function inferNode(id: ExprID, e: Expr, env: Env, effs: Effs, ctx: CheckContext): Type {
-  const {nodes, effects} = ctx;
   switch (e.t) {
     case "num": return uniNewNum(env.uni, e.isFloat ? "float" : "int");
     case "str": return TSTR;
@@ -348,120 +330,8 @@ function inferNode(id: ExprID, e: Expr, env: Env, effs: Effs, ctx: CheckContext)
       recordTok(ctx, "sym", ctx.locs[id]?.start, e.v, t2);
       return t2;
     }
-    case "lambda": {
-      const n = envExtend(env);
-      const ps: Type[] = [];
-      const unann: {name: string, id: number}[] = [];
-      for (const p of e.params) {
-        checkBind(n, p.name);
-        if (p.typ === null) {
-          const pt = uniFresh(env.uni);
-          unann.push({name: p.name, id: pt.id});
-          n.vars.set(p.name, pt);
-          ps.push(pt);
-        } else {
-          n.vars.set(p.name, p.typ);
-          ps.push(p.typ);
-        }
-        // Params bind mutable: `n = n / 2` on a parameter rebinds it locally
-        // (the assignment-to-nearest-binding rule).
-        n.muts.add(p.name);
-      }
-      const innerEffs = rowOf();
-      // Width-ambiguity tracking: register this lambda's unannotated param
-      // vars for the body's numeric ops; the `let` binding the lambda runs
-      // the rejection check (checkLamWidths).
-      const widths = beginLamWidths(unann);
-      let ret: Type;
-      try {
-        const rt = e.retTyp !== null ? uniRes(env.uni, e.retTyp) : null;
-        ret = rt !== null && rt.tag === "tup"
-          ? inferWith(e.body, rt, n, innerEffs, ctx)
-          : infer(e.body, n, innerEffs, ctx);
-      } finally {
-        endLamWidths(widths, id);
-      }
-      if (e.retTyp !== null) {
-        uniUnify(env.uni, e.retTyp, ret);
-      }
-      // Effect annotation is optional: if `! { ... }` is omitted, the
-      // function's effect set is derived from the body's performed effects.
-      // If present, the declaration is the function's exact row — it is never
-      // altered. Unbound row variables (an unannotated HOF parameter's
-      // unknown effects) are pinned to the declared set, so the function
-      // performs exactly what it declares and a callee stepping outside the
-      // declaration fails at the call site. An empty declaration cannot pin
-      // unknown effects to anything, so a body whose unannotated parameter
-      // performs is rejected — annotate the parameter's type instead.
-      if (e.retEffs !== null) {
-        const decl = e.retEffs.size > 0 ? [...e.retEffs].join(", ") : "∅";
-        for (const v of uniResRow(env.uni, innerEffs).vars) {
-          const owner = env.uni.forcedRows.get(uniEffFind(env.uni, v.id));
-          // Skip variables not borne by this lambda's parameters: a recursive
-          // self-call's row variable is constrained by the binding's own
-          // unification right after this check.
-          if (owner !== undefined && !ps.some(p => p.tag === "var" && p.id === owner)) continue;
-          if (e.retEffs.size === 0)
-            throw new TypeError_(
-              `effect annotation ! { ∅ } can't cover an unannotated parameter's effects — annotate the parameter's type with its effect row`);
-          env.uni.effBinds.set(uniEffFind(env.uni, v.id), rowOf(e.retEffs));
-        }
-        for (const op of uniResRow(env.uni, innerEffs).ops) {
-          if (!e.retEffs.has(op))
-            throw new TypeError_(`effect ${op} not declared in signature (declared: ${decl})`);
-        }
-      }
-      const ft = tFun(ps, e.retTyp ?? ret, e.retEffs !== null ? rowOf(e.retEffs) : innerEffs);
-      // The lambda's FunT rides the stamps side-table (the converter's
-      // isDirectFn reads its effect row; the IR's func.typ copies it).
-      (ctx.stamps[id] ??= {}).typ = ft;
-      // Param binders classified here, after the body has unified — an
-      // unannotated param used as a callee resolves to a FunT by now.
-      for (let i = 0; i < e.params.length; i++) {
-        const p = e.params[i];
-        recordTok(ctx, "lambda", p.pos, p.name, ps[i]);
-      }
-      return ft;
-    }
-    case "let": {
-      checkBind(env, e.name);
-      // Recursive binding: the name is in scope in its own value, so
-      // `f :: fn(...){...}` can call itself.
-      const declared = e.typ ?? uniFresh(env.uni);
-      env.vars.set(e.name, declared);
-      // Mutability is a property of the binding in this frame: redeclaring a
-      // name as const (or as mutable) in the same frame flips the flag, so
-      // assignment always resolves against the latest declaration.
-      if (e.mut) env.muts.add(e.name);
-      else env.muts.delete(e.name);
-      const vt = inferValue(e.val, e.typ, env, effs, ctx);
-      uniUnify(env.uni, declared, vt);
-      const rt = uniRes(env.uni, declared);
-      recordTok(ctx, "let", ctx.locs[id]?.start, e.name, declared);
-      // The lambda's stamped type is final: its parameter variables have been
-      // bound (or not), so deep-resolve it — display never needs the unifier.
-      const lam = nodes[e.val];
-      if (lam.t === "lambda") {
-        const st = ctx.stamps[e.val];
-        if (st?.typ !== undefined)
-          st.typ = uniDeepRes(env.uni, st.typ) as FunT;
-        checkLamWidths(env.uni, e.val);
-      }
-      // Exclude the self-binding from the free-var context before
-      // generalizing (otherwise its own vars read as free-in-env → no-op).
-      env.vars.delete(e.name);
-      // Value restriction: generalize only immutable lambda values (literals
-      // carry no type vars; `arr` literals are typed directly by inferArr).
-      // This keeps mutable-array/assign soundness (no `x := []` : [a]), and
-      // mutable lambdas stay monomorphic too: assignment must unify against
-      // the binding's stored type — a generalized scheme would instantiate
-      // fresh vars per use, so `x = fn(y: i64) { y + 1 }` could never inform
-      // later uses, which would keep checking against the stale scheme while
-      // the runtime runs the new closure (type confusion).
-      const generalize = e.typ === null && lam.t === "lambda" && !e.mut;
-      env.vars.set(e.name, generalize ? uniGeneralize(env.uni, env, rt) : rt);
-      return TUNIT;
-    }
+    case "lambda": return inferLambda(id, e, env, ctx);
+    case "let": return inferLet(id, e, env, effs, ctx);
     case "arr":
       return inferArr(id, null, env, effs, ctx);
     // `@as(expr, T)`: the one explicit numeric cast. Numeric widths only;
@@ -483,61 +353,27 @@ function inferNode(id: ExprID, e: Expr, env: Env, effs: Effs, ctx: CheckContext)
         (ctx.stamps[id] ??= {}).asKind = "boolnum";
       return target;
     }
-    // `obj.x` / `obj.0`: resolve the field index from the (tuple or array)
-    // element type and stamp it on the node for the evaluator.
     case "field": {
-      const ot = uniRes(env.uni, infer(e.obj, env, effs, ctx));
-      if (ot.tag === "arr") {
-        const idx = fieldIndex(e.name);
-        if (idx === null)
-          throw new TypeError_(`arrays use .N indexing, not .${e.name}`);
-        (ctx.stamps[id] ??= {}).fieldIdx = idx;
-        return ot.elem;
-      }
-      if (ot.tag === "tup") {
-        let idx: number | null = null;
-        const n = fieldIndex(e.name);
-        if (n !== null) {
-          idx = n;
-          if (idx < 0 || idx >= ot.fields.length)
-            throw new TypeError_(`.${e.name} out of range for tuple of ${ot.fields.length}`);
-        } else {
-          idx = ot.fields.findIndex(f => f.name === e.name);
-          if (idx < 0)
-            throw new TypeError_(`tuple has no field .${e.name}`);
-        }
-        (ctx.stamps[id] ??= {}).fieldIdx = idx;
-        return ot.fields[idx].type;
-      }
-      throw new TypeError_(`field access on non-record type: ${showT(ot)}`);
+      const obj = uniRes(env.uni, infer(e.obj, env, effs, ctx));
+      return resolveField(id, obj, e.name, ctx);
     }
-    // `[a, b] := val;` — destructure a tuple (or array) into bindings.
     case "dlet": {
       const vt = uniRes(env.uni, infer(e.val, env, effs, ctx));
-      if (vt.tag === "tup") {
-        if (vt.fields.length !== e.fields.length)
-          throw new TypeError_(`destructure arity ${e.fields.length} ≠ tuple ${vt.fields.length}`);
-        for (let i = 0; i < e.fields.length; i++) {
-          const ft = e.fields[i].typ;
-          if (ft !== null)
-            uniUnify(env.uni, ft, vt.fields[i].type);
-          checkBind(env, e.fields[i].name);
-          env.vars.set(e.fields[i].name, ft ?? vt.fields[i].type);
-        }
-      } else if (vt.tag === "arr") {
-        for (const f of e.fields) {
-          if (f.typ !== null)
-            uniUnify(env.uni, f.typ, vt.elem);
-          checkBind(env, f.name);
-          env.vars.set(f.name, f.typ ?? vt.elem);
-        }
-      } else {
+      if (vt.tag !== "tup" && vt.tag !== "arr")
         throw new TypeError_(`cannot destructure non-record type: ${showT(vt)}`);
+      if (vt.tag === "tup" && vt.fields.length !== e.fields.length)
+        throw new TypeError_(`destructure arity ${e.fields.length} ≠ tuple ${vt.fields.length}`);
+      for (let i = 0; i < e.fields.length; i++) {
+        const {name, typ} = e.fields[i];
+        const element = vt.tag === "tup" ? vt.fields[i].type : vt.elem;
+        if (typ !== null) uniUnify(env.uni, typ, element);
+        checkBind(env, name);
+        env.vars.set(name, typ ?? element);
       }
-      if (e.mut)
-        for (const f of e.fields) env.muts.add(f.name);
-      else
-        for (const f of e.fields) env.muts.delete(f.name);
+      for (const {name} of e.fields) {
+        if (e.mut) env.muts.add(name);
+        else env.muts.delete(name);
+      }
       return TUNIT;
     }
     case "if": {
@@ -577,7 +413,7 @@ function inferNode(id: ExprID, e: Expr, env: Env, effs: Effs, ctx: CheckContext)
       return e.semi ? TUNIT : last;
     }
     case "perform": {
-      const sig = effects.get(e.op);
+      const sig = ctx.effects.get(e.op);
       if (sig === undefined)
         throw new TypeError_(`Unknown effect: ${e.op} (declare with: ${e.op} :: effect(...);)`);
       if (e.args.length !== sig.params.length)
@@ -587,160 +423,221 @@ function inferNode(id: ExprID, e: Expr, env: Env, effs: Effs, ctx: CheckContext)
       effs.ops.add(e.op);
       return sig.ret;
     }
-    case "handle": {
-      const bodyEffs = rowOf();
-      const bodyT = infer(e.body, env, bodyEffs, ctx);
-      // Spine-gated resume typing: with no Return case and no perform on the
-      // body's spine, every resumption runs the body to completion, so the
-      // value k delivers is the body's completion — its boundary value, or a
-      // nested case body's completion when the rest re-performs. Op cases
-      // that reference k therefore also unify k's return with the body type;
-      // a perform-spined body (or a Return case) keeps the looser boundary.
-      const bodyCompletes = !e.cases.some(c => c.op === "Return") && !hasPerformOutsideLambdas(nodes, e.body);
-      let resultT: Type | null = null;
-      for (const c of e.cases) {
-        const n = envExtend(env);
-        const sig = effects.get(c.op);
-        if (sig === undefined && c.op !== "Return")
-          throw new TypeError_(`Handler for unknown effect: ${c.op}`);
-        if (c.op === "Return") {
-          checkBind(n, c.params[0].name);
-          const bt = uniRes(env.uni, bodyT);
-          n.vars.set(c.params[0].name, bt);
-          recordTok(ctx, "handle", c.params[0].pos, c.params[0].name, bt);
-        } else {
-          for (let i = 0; i < c.params.length; i++) {
-            const cp = c.params[i];
-            checkBind(n, cp.name);
-            const pt = sig!.params[i] ?? TANY;
-            n.vars.set(cp.name, pt);
-            recordTok(ctx, "handle", cp.pos, cp.name, pt);
-          }
-        }
-        // resume: (sig.ret) -> resultT ; Return's resume is identity over bodyT
-        const resumeT = c.op === "Return"
-          ? tFun([uniRes(env.uni, bodyT)], uniFresh(env.uni), rowOf(), {contCall: true})
-          : tFun([sig!.ret], uniFresh(env.uni), rowOf(), {contCall: true});
-        checkBind(n, c.resume);
-        n.vars.set(c.resume, resumeT);
-        // Case bodies run outside this handler (its perform's continuation
-        // resumes past it), so their performed effects forward to the
-        // ambient row — an op they perform unhandled must remain tracked
-        // (a fresh set here would let effects escape untracked).
-        const ct = infer(c.body, n, effs, ctx);
-        if (resultT === null)
-          resultT = ct;
-        else
-          uniUnify(env.uni, resultT, ct);
-        uniUnify(env.uni, resumeT.ret, ct);
-        if (bodyCompletes && caseReferencesK(nodes, c.resume, c.body))
-          uniUnify(env.uni, resumeT.ret, uniRes(env.uni, bodyT));
-      }
-      for (const c of e.cases) bodyEffs.ops.delete(c.op);
-      absorbEffs(effs, bodyEffs);
-      return resultT ?? TUNIT;
-    }
-    case "app": {
-      const fn = nodes[e.fn];
-      // `+` is overloaded: strict numeric arithmetic or string concatenation.
-      if (fn.t === "sym" && fn.v === OP_ADD) {
-        const at = infer(e.args[0], env, effs, ctx);
-        const bt = infer(e.args[1], env, effs, ctx);
-        const widened = plusType(env.uni, at, bt);
-        // The numeric `+` stamps exactly like the other arithmetic ops (the
-        // string case leaves no width to stamp).
-        stampComputeWidth(env.uni, id, widened, ctx.stamps);
-        return widened;
-      }
-      // Numeric operators (- * / %) and comparisons (< > <= >=) widen int/float;
-      // unary neg is handled below. Kept out of BINOPS so they get this logic.
-      if (fn.t === "sym" && (ARITH_OPS.has(fn.v) || CMP_OPS.has(fn.v))) {
-        const at = infer(e.args[0], env, effs, ctx);
-        const bt = infer(e.args[1], env, effs, ctx);
-        const widened = numeric(env.uni, at, bt, fn.v);
-        stampComputeWidth(env.uni, id, widened, ctx.stamps);
-        if (CMP_OPS.has(fn.v)) return TBOOL;
-        // `/` is type-preserving: int/int -> int (truncated at runtime),
-        // float/float -> float; the division's width is stamped in the
-        // Checked.stamps side-table so the evaluator/emitters pick
-        // truncation and the signed/unsigned op variants.
-        if (fn.v === OP_DIV) {
-          stampDivWidth(env.uni, id, widened, ctx.stamps);
-          return widened;
-        }
-        return widened;
-      }
-      if (fn.t === "sym" && fn.v === OP_NEG) {
-        const at = infer(e.args[0], env, effs, ctx);
-        const widened = numeric(env.uni, at, at, OP_NEG);
-        stampComputeWidth(env.uni, id, widened, ctx.stamps);
-        return widened;
-      }
-      if (fn.t === "sym" && fn.v === OP_NOT) {
-        const at = infer(e.args[0], env, effs, ctx);
-        uniUnify(env.uni, at, TBOOL);
-        return TBOOL;
-      }
-      // Equality: both operands must share a type (untyped literals flex,
-      // concrete widths are strict — `i32 == i64` is an error). Cross-type
-      // (`"a" == 1`) is a type error.
-      if (fn.t === "sym" && EQ_OPS.has(fn.v)) {
-        const at = infer(e.args[0], env, effs, ctx);
-        const bt = infer(e.args[1], env, effs, ctx);
-        uniUnify(env.uni, at, bt);
-        stampEqWidth(env.uni, id, at, bt, ctx.stamps);
-        return TBOOL;
-      }
-      const ft = infer(e.fn, env, effs, ctx);
-      const fr = uniRes(env.uni, ft);
-      const argTs = e.args.map((a, i) =>
-        inferValue(a, fr.tag === "fun" ? fr.params[i] : undefined, env, effs, ctx));
-      const ret = uniFresh(env.uni);
-      if (fr.tag === "fun") {
-        if (fr.params.length !== argTs.length)
-          throw new TypeError_(`arity ${fr.params.length} ≠ ${argTs.length}`);
-        for (let i = 0; i < argTs.length; i++) uniUnify(env.uni, fr.params[i], argTs[i]);
-        uniUnify(env.uni, fr.ret, ret);
-        // The callee's effect row is unified with each callback argument's
-        // effect row via the param unification above (polymorphic builtins
-        // share one effect variable between the callback and the result).
-        // Whatever the callee's row resolves to is what the call performs:
-        // concrete ops flow into the ambient row, and a still-unbound row
-        // variable rides along as a member, so a polymorphic caller (an
-        // unannotated HOF parameter) stays effect-tracked — when its parameter
-        // later unifies with an effectful callee, the row resolves there.
-        absorbEffs(effs, uniResRow(env.uni, fr.effs));
-        return uniRes(env.uni, ret);
-      }
-      if (fr.tag === "any") return TANY;
-      // Forcing an unknown callee into a function shape gives it a fresh row
-      // variable, not the empty row: an empty row here would let the callee's
-      // performed effects vanish from every ambient row (the escaped-closure
-      // unhandled-effect hole). The variable unifies with the eventual
-      // callee's row at this call's arg unification and propagates above.
-      const expected = tFun(argTs, ret, rowOf([], [uniFreshEff(env.uni)]));
-      // Remember which callee type variable this row variable was forced
-      // for: the effect-annotation pinning must only cover variables belonging
-      // to this lambda's parameters — a recursive self-call's variable is
-      // constrained by the binding's own unification afterwards, and pinning
-      // it here would reject a pure self-recursion under `! { ∅ }`.
-      const rowVar = expected.effs;
-      if (ft.tag === "var" && rowVar.ops.size === 0 && rowVar.vars.size === 1)
-        env.uni.forcedRows.set([...rowVar.vars][0].id, ft.id);
-      try { uniUnify(env.uni, ft, expected); }
-      catch (err) {
-        if (err instanceof TypeError_ && fn.t === "sym")
-          throw uniTypeMismatch(env.uni, ft, expected, fn.v);
-        throw err;
-      }
-      // The unknown callee's row is a fresh variable — propagate it, so the
-      // enclosing function's row carries "whatever this parameter performs".
-      absorbEffs(effs, uniResRow(env.uni, expected.effs));
-      return uniRes(env.uni, ret);
-    }
+    case "handle": return inferHandle(e, env, effs, ctx);
+    case "app": return inferApp(id, e, env, effs, ctx);
     default:
       return assertNever(e);
   }
+}
+
+// A declaration fixes the function's row. Pin unknown callback effects to
+// that row, leaving recursive calls for the enclosing binding to constrain.
+function lambdaEffects(uni: Unifier, declared: Set<string> | null, body: Effs, params: Type[]): Effs {
+  if (declared === null) return body;
+  for (const v of uniResRow(uni, body).vars) {
+    const root = uniEffFind(uni, v.id);
+    const owner = uni.forcedRows.get(root);
+    if (owner !== undefined && !params.some(p => p.tag === "var" && p.id === owner)) continue;
+    if (declared.size === 0)
+      throw new TypeError_("effect annotation ! { ∅ } can't cover an unannotated parameter's effects — annotate the parameter's type with its effect row");
+    uni.effBinds.set(root, rowOf(declared));
+  }
+  for (const op of uniResRow(uni, body).ops) {
+    if (declared.has(op)) continue;
+    const names = declared.size > 0 ? [...declared].join(", ") : "∅";
+    throw new TypeError_(`effect ${op} not declared in signature (declared: ${names})`);
+  }
+  return rowOf(declared);
+}
+
+function inferLambda(id: ExprID, e: Extract<Expr, {t: "lambda"}>, env: Env, ctx: CheckContext): Type {
+  const n = envExtend(env);
+  const ps: Type[] = [];
+  const unann: {name: string, id: number}[] = [];
+  for (const p of e.params) {
+    checkBind(n, p.name);
+    if (p.typ === null) {
+      const pt = uniFresh(env.uni);
+      unann.push({name: p.name, id: pt.id});
+      n.vars.set(p.name, pt);
+      ps.push(pt);
+    } else {
+      n.vars.set(p.name, p.typ);
+      ps.push(p.typ);
+    }
+    // Params bind mutable: `n = n / 2` on a parameter rebinds it locally
+    // (the assignment-to-nearest-binding rule).
+    n.muts.add(p.name);
+  }
+  const innerEffs = rowOf();
+  // Width-ambiguity tracking: register this lambda's unannotated param
+  // vars for the body's numeric ops; the `let` binding the lambda runs
+  // the rejection check (checkLamWidths).
+  const widths = beginLamWidths(unann);
+  let ret: Type;
+  try {
+    const rt = e.retTyp !== null ? uniRes(env.uni, e.retTyp) : null;
+    ret = rt !== null && rt.tag === "tup"
+      ? inferWith(e.body, rt, n, innerEffs, ctx)
+      : infer(e.body, n, innerEffs, ctx);
+  } finally {
+    endLamWidths(widths, id);
+  }
+  if (e.retTyp !== null) {
+    uniUnify(env.uni, e.retTyp, ret);
+  }
+  const row = lambdaEffects(env.uni, e.retEffs, innerEffs, ps);
+  const ft = tFun(ps, e.retTyp ?? ret, row);
+  // The lambda's FunT rides the stamps side-table (the converter's
+  // isDirectFn reads its effect row; the IR's func.typ copies it).
+  (ctx.stamps[id] ??= {}).typ = ft;
+  // Param binders classified here, after the body has unified — an
+  // unannotated param used as a callee resolves to a FunT by now.
+  for (let i = 0; i < e.params.length; i++) {
+    const p = e.params[i];
+    recordTok(ctx, "lambda", p.pos, p.name, ps[i]);
+  }
+  return ft;
+}
+
+function inferLet(id: ExprID, e: Extract<Expr, {t: "let"}>, env: Env, effs: Effs, ctx: CheckContext): Type {
+  checkBind(env, e.name);
+  // Recursive binding: the name is in scope in its own value, so
+  // `f :: fn(...){...}` can call itself.
+  const declared = e.typ ?? uniFresh(env.uni);
+  env.vars.set(e.name, declared);
+  if (e.mut) env.muts.add(e.name);
+  else env.muts.delete(e.name);
+  const vt = inferValue(e.val, e.typ, env, effs, ctx);
+  uniUnify(env.uni, declared, vt);
+  const rt = uniRes(env.uni, declared);
+  recordTok(ctx, "let", ctx.locs[id]?.start, e.name, declared);
+  // The lambda's stamped type is final: its parameter variables have been
+  // bound (or not), so deep-resolve it — display never needs the unifier.
+  const lam = ctx.nodes[e.val];
+  if (lam.t === "lambda") {
+    const st = ctx.stamps[e.val];
+    if (st?.typ !== undefined)
+      st.typ = uniDeepRes(env.uni, st.typ) as FunT;
+    checkLamWidths(env.uni, e.val);
+  }
+  // Exclude the self-binding from the free-var context before
+  // generalizing (otherwise its own vars read as free-in-env → no-op).
+  env.vars.delete(e.name);
+  // Mutable functions need one stored type so assignments constrain later reads.
+  const generalize = e.typ === null && lam.t === "lambda" && !e.mut;
+  env.vars.set(e.name, generalize ? uniGeneralize(env.uni, env, rt) : rt);
+  return TUNIT;
+}
+
+function inferHandle(e: Extract<Expr, {t: "handle"}>, env: Env, effs: Effs, ctx: CheckContext): Type {
+  const {nodes, effects} = ctx;
+  const bodyEffs = rowOf();
+  const bodyT = infer(e.body, env, bodyEffs, ctx);
+  // Spine-gated resume typing: with no Return case and no perform on the
+  // body's spine, every resumption runs the body to completion, so the
+  // value k delivers is the body's completion — its boundary value, or a
+  // nested case body's completion when the rest re-performs. Op cases
+  // that reference k therefore also unify k's return with the body type;
+  // a perform-spined body (or a Return case) keeps the looser boundary.
+  const bodyCompletes = !e.cases.some(c => c.op === "Return") && !hasPerformOutsideLambdas(nodes, e.body);
+  let resultT: Type | null = null;
+  for (const c of e.cases) {
+    const n = envExtend(env);
+    let resumeArg: Type;
+    if (c.op === "Return") {
+      const p = c.params[0];
+      checkBind(n, p.name);
+      resumeArg = uniRes(env.uni, bodyT);
+      n.vars.set(p.name, resumeArg);
+      recordTok(ctx, "handle", p.pos, p.name, resumeArg);
+    } else {
+      const sig = effects.get(c.op);
+      if (sig === undefined) throw new TypeError_(`Handler for unknown effect: ${c.op}`);
+      resumeArg = sig.ret;
+      for (let i = 0; i < c.params.length; i++) {
+        const p = c.params[i];
+        checkBind(n, p.name);
+        const pt = sig.params[i] ?? TANY;
+        n.vars.set(p.name, pt);
+        recordTok(ctx, "handle", p.pos, p.name, pt);
+      }
+    }
+    const resumeT = tFun([resumeArg], uniFresh(env.uni), rowOf(), {contCall: true});
+    checkBind(n, c.resume);
+    n.vars.set(c.resume, resumeT);
+    // Case bodies run outside this handler (its perform's continuation
+    // resumes past it), so their performed effects forward to the
+    // ambient row — an op they perform unhandled must remain tracked
+    // (a fresh set here would let effects escape untracked).
+    const ct = infer(c.body, n, effs, ctx);
+    if (resultT === null)
+      resultT = ct;
+    else
+      uniUnify(env.uni, resultT, ct);
+    uniUnify(env.uni, resumeT.ret, ct);
+    if (bodyCompletes && caseReferencesK(nodes, c.resume, c.body))
+      uniUnify(env.uni, resumeT.ret, uniRes(env.uni, bodyT));
+  }
+  for (const c of e.cases) bodyEffs.ops.delete(c.op);
+  absorbEffs(effs, bodyEffs);
+  return resultT ?? TUNIT;
+}
+
+function inferApp(id: ExprID, e: Extract<Expr, {t: "app"}>, env: Env, effs: Effs, ctx: CheckContext): Type {
+  const fn = ctx.nodes[e.fn];
+  if (fn.t === "sym" && (fn.v === OP_NOT || STAMPED_OPS.has(fn.v))) {
+    const op = fn.v;
+    const left = infer(e.args[0], env, effs, ctx);
+    if (op === OP_NOT) {
+      uniUnify(env.uni, left, TBOOL);
+      return TBOOL;
+    }
+    // Unary negation shares the numeric rules and evaluates its operand once.
+    const right = op === OP_NEG ? left : infer(e.args[1], env, effs, ctx);
+    if (EQ_OPS.has(op)) {
+      uniUnify(env.uni, left, right);
+      stampEqWidth(env.uni, id, left, right, ctx.stamps);
+      return TBOOL;
+    }
+    const widthType = arithmetic(env.uni, left, right, op);
+    stampComputeWidth(env.uni, id, widthType, ctx.stamps);
+    if (op === OP_DIV) stampDivWidth(env.uni, id, widthType, ctx.stamps);
+    return CMP_OPS.has(op) ? TBOOL : widthType;
+  }
+
+  const ft = infer(e.fn, env, effs, ctx);
+  const fr = uniRes(env.uni, ft);
+  const argTs = e.args.map((a, i) =>
+    inferValue(a, fr.tag === "fun" ? fr.params[i] : undefined, env, effs, ctx));
+  const ret = uniFresh(env.uni);
+  if (fr.tag === "fun") {
+    if (fr.params.length !== argTs.length)
+      throw new TypeError_(`arity ${fr.params.length} ≠ ${argTs.length}`);
+    for (let i = 0; i < argTs.length; i++) uniUnify(env.uni, fr.params[i], argTs[i]);
+    uniUnify(env.uni, fr.ret, ret);
+    // Resolve after argument unification so callback effects reach the caller.
+    // Unbound row variables propagate too, preserving effect polymorphism.
+    absorbEffs(effs, uniResRow(env.uni, fr.effs));
+    return uniRes(env.uni, ret);
+  }
+  if (fr.tag === "any") return TANY;
+  // Give an unknown callee a fresh row so its effects can propagate when
+  // a later argument fixes its type.
+  const rowVar = uniFreshEff(env.uni);
+  const expected = tFun(argTs, ret, rowOf([], [rowVar]));
+  // lambdaEffects uses the owner to distinguish parameters from recursive calls.
+  if (ft.tag === "var") env.uni.forcedRows.set(rowVar.id, ft.id);
+  try { uniUnify(env.uni, ft, expected); }
+  catch (err) {
+    if (err instanceof TypeError_ && fn.t === "sym")
+      throw uniTypeMismatch(env.uni, ft, expected, fn.v);
+    throw err;
+  }
+  // The unknown callee's row is a fresh variable — propagate it, so the
+  // enclosing function's row carries "whatever this parameter performs".
+  absorbEffs(effs, uniResRow(env.uni, expected.effs));
+  return uniRes(env.uni, ret);
 }
 
 export type Checked = {

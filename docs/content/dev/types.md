@@ -98,6 +98,13 @@ and ambient effect row separately because both can change inside a subtree.
 `inferValue` applies tuple expectations to bracket literals in bindings,
 arguments and nested fields.
 
+`inferNode` dispatches on the expression kind. `inferLambda` checks the body
+in its own effect row, and `lambdaEffects` checks any declared row.
+`inferLet` generalizes eligible bindings after checking the value.
+`inferHandle` removes handled operations from the body row and forwards
+effects from case bodies. `inferApp` handles operators and ordinary calls,
+resolving callback effects after argument unification.
+
 1. Register `effect` items (unannotated params become fresh variables) and
    type aliases.
 2. Infer each expression item; residual per-item effect rows land in

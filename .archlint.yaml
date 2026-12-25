@@ -16,13 +16,13 @@ rules:
   # Ratchets, not endorsements: the flagged dispatchers are exhaustive
   # switches by design (every Expr/CPS-IR switch ends in assertNever), so
   # their branch counts are structural. Values sit at the current maxima
-  # (inferNode 143 cyc / 241 cog, emitNumericEntryCall 8 params) so a new
+  # (emitTerm 70 cyc / 109 cog, emitNumericEntryCall 8 params) so a new
   # worse offender still warns. Decomposition work that restores the
   # defaults (15/15/5) is tracked in issue #26.
   cyclomatic_complexity:
-    max_complexity: 143
+    max_complexity: 70
   cognitive_complexity:
-    max_complexity: 241
+    max_complexity: 109
   long_params:
     max_params: 8
   # Not dead code, detector blind spots only:
