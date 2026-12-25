@@ -69,7 +69,7 @@ Why flat instead of embedded:
 | `num` | `1`, `1.5` | `isFloat` decides the untyped int/float num type; checker stamps `numKind` with the resolved width |
 | `str` · `bool` · `unit` | literals | escapes decoded here (`parseStr`) |
 | `sym` | names | variable references and desugared operator names |
-| `lambda` | `fn (p) { … }` | optional `: R` / `! { Effs }` annotations; the width-ambiguity bookkeeping for unannotated params lives in stamps.ts's `lamWidths` map, not on the node |
+| `lambda` | `fn (p) { … }` | optional `: R` / `! { Effs }` annotations; the checker tracks arithmetic uses of unannotated parameters in `CheckContext.numericVars` |
 | `let` | `x := e;` `x :: e;` `x: T = e;` | `mut` distinguishes `:=` from `::` |
 | `dlet` | `[a, b] := e;` | destructuring bind with optional per-field annotations |
 | `assign` | `x = e;` | mutation of an existing mutable binding |

@@ -10,15 +10,14 @@ import {
   newEnv, newUnifier,
   envExtend, envLookup,
   uniCheckpoint, uniDeepRes, uniEffFind, uniFlexNum,
-  uniFresh, uniFreshEff, uniGeneralize, uniLinkNums, uniNewNum, uniRes,
+  uniFind, uniFresh, uniFreshEff, uniGeneralize, uniLinkNums, uniNewNum, uniRes,
   uniResRow, uniResolveNums, uniRestore, uniTypeMismatch, uniUnify,
   uniCopyScheme,
   type Effs, type FunT, type NumName, type Prim, type Type, type TupT,
 } from "./unify.ts";
 import {
-  beginLamWidths, checkLamWidths, endLamWidths, resetLamWidths,
   stampArrKind, stampComputeWidth, stampDivWidth, stampEqWidth, stampNumKinds,
-  stampSuspension, touchNumericVar, type NodeStamps,
+  stampSuspension, type NodeStamps,
 } from "../stamps.ts";
 import {assertNever} from "../assert.ts";
 import type {Loc, LocRange} from "./lexer.ts";
@@ -91,6 +90,8 @@ type CheckContext = {
   locs: (LocRange | undefined)[],
   uni: Unifier,
   effects: Map<string, EffectSig>,
+  // Unbound variable IDs seen as arithmetic operands during this check.
+  numericVars: Set<number>,
   // Original type of each numeric binding whose read gets a fresh copy.
   bindingTypes: (Type | undefined)[],
   nodeTypes: (Type | undefined)[],
@@ -246,10 +247,11 @@ function numericResult(u: Unifier, ra: Type, rb: Type, op: string): Type {
 
 // Numeric operators and string concatenation share operand resolution and
 // width tracking. Only + accepts strings.
-function arithmetic(u: Unifier, a: Type, b: Type, op: string): Type {
-  touchNumericVar(u, a);
-  touchNumericVar(u, b);
+function arithmetic(ctx: CheckContext, a: Type, b: Type, op: string): Type {
+  const u = ctx.uni;
   const ra = uniRes(u, a), rb = uniRes(u, b);
+  if (ra.tag === "var") ctx.numericVars.add(ra.id);
+  if (rb.tag === "var") ctx.numericVars.add(rb.id);
   if (ra.tag === "any" || rb.tag === "any") throw new TypeError_(ANY_ARITH);
   if (op !== OP_ADD) return numericResult(u, ra, rb, op);
   if ((isNum(ra) || ra.tag === "var") && (isNum(rb) || rb.tag === "var"))
@@ -453,39 +455,19 @@ function lambdaEffects(uni: Unifier, declared: Set<string> | null, body: Effs, p
 function inferLambda(id: ExprID, e: Extract<Expr, {t: "lambda"}>, env: Env, ctx: CheckContext): Type {
   const n = envExtend(env);
   const ps: Type[] = [];
-  const unann: {name: string, id: number}[] = [];
   for (const p of e.params) {
     checkBind(n, p.name);
-    if (p.typ === null) {
-      const pt = uniFresh(env.uni);
-      unann.push({name: p.name, id: pt.id});
-      n.vars.set(p.name, pt);
-      ps.push(pt);
-    } else {
-      n.vars.set(p.name, p.typ);
-      ps.push(p.typ);
-    }
-    // Params bind mutable: `n = n / 2` on a parameter rebinds it locally
-    // (the assignment-to-nearest-binding rule).
+    const pt = p.typ ?? uniFresh(env.uni);
+    ps.push(pt);
+    n.vars.set(p.name, pt);
     n.muts.add(p.name);
   }
   const innerEffs = rowOf();
-  // Width-ambiguity tracking: register this lambda's unannotated param
-  // vars for the body's numeric ops; the `let` binding the lambda runs
-  // the rejection check (checkLamWidths).
-  const widths = beginLamWidths(unann);
-  let ret: Type;
-  try {
-    const rt = e.retTyp !== null ? uniRes(env.uni, e.retTyp) : null;
-    ret = rt !== null && rt.tag === "tup"
-      ? inferWith(e.body, rt, n, innerEffs, ctx)
-      : infer(e.body, n, innerEffs, ctx);
-  } finally {
-    endLamWidths(widths, id);
-  }
-  if (e.retTyp !== null) {
-    uniUnify(env.uni, e.retTyp, ret);
-  }
+  const rt = e.retTyp !== null ? uniRes(env.uni, e.retTyp) : null;
+  const ret = rt?.tag === "tup"
+    ? inferWith(e.body, rt, n, innerEffs, ctx)
+    : infer(e.body, n, innerEffs, ctx);
+  if (e.retTyp !== null) uniUnify(env.uni, e.retTyp, ret);
   const row = lambdaEffects(env.uni, e.retEffs, innerEffs, ps);
   const ft = tFun(ps, e.retTyp ?? ret, row);
   // The lambda's FunT rides the stamps side-table (the converter's
@@ -500,6 +482,28 @@ function inferLambda(id: ExprID, e: Extract<Expr, {t: "lambda"}>, env: Env, ctx:
   return ft;
 }
 
+// Each unannotated parameter starts with a fresh variable. Its original ID
+// identifies uses even inside nested lambdas. A later unification can join
+// several parameters, so compare their current roots when checking the let.
+function checkLamWidths(ctx: CheckContext, lam: Extract<Expr, {t: "lambda"}>, ft: FunT): void {
+  const touched = new Set<number>();
+  for (let i = 0; i < lam.params.length; i++) {
+    const t = ft.params[i];
+    if (lam.params[i].typ === null && t.tag === "var" && ctx.numericVars.has(t.id))
+      touched.add(uniFind(ctx.uni, t.id));
+  }
+  for (let i = 0; i < lam.params.length; i++) {
+    const p = lam.params[i];
+    if (p.typ !== null) continue;
+    const t = uniRes(ctx.uni, ft.params[i]);
+    // The body needs a fixed width even when a literal or equality
+    // constraint, rather than arithmetic, supplied the numeric type.
+    if ((t.tag === "prim" && (t.name === "int" || t.name === "float")) ||
+        (t.tag === "var" && touched.has(t.id)))
+      throw new TypeError_(`ambiguous numeric width — annotate the parameter (e.g. ${p.name}: i64)`);
+  }
+}
+
 function inferLet(id: ExprID, e: Extract<Expr, {t: "let"}>, env: Env, effs: Effs, ctx: CheckContext): Type {
   checkBind(env, e.name);
   // Recursive binding: the name is in scope in its own value, so
@@ -512,14 +516,10 @@ function inferLet(id: ExprID, e: Extract<Expr, {t: "let"}>, env: Env, effs: Effs
   uniUnify(env.uni, declared, vt);
   const rt = uniRes(env.uni, declared);
   recordTok(ctx, "let", ctx.locs[id]?.start, e.name, declared);
-  // The lambda's stamped type is final: its parameter variables have been
-  // bound (or not), so deep-resolve it — display never needs the unifier.
   const lam = ctx.nodes[e.val];
-  if (lam.t === "lambda") {
-    const st = ctx.stamps[e.val];
-    if (st?.typ !== undefined)
-      st.typ = uniDeepRes(env.uni, st.typ) as FunT;
-    checkLamWidths(env.uni, e.val);
+  if (lam.t === "lambda" && vt.tag === "fun") {
+    checkLamWidths(ctx, lam, vt);
+    (ctx.stamps[e.val] ??= {}).typ = uniDeepRes(env.uni, vt) as FunT;
   }
   // Exclude the self-binding from the free-var context before
   // generalizing (otherwise its own vars read as free-in-env → no-op).
@@ -600,7 +600,7 @@ function inferApp(id: ExprID, e: Extract<Expr, {t: "app"}>, env: Env, effs: Effs
       stampEqWidth(env.uni, id, left, right, ctx.stamps);
       return TBOOL;
     }
-    const widthType = arithmetic(env.uni, left, right, op);
+    const widthType = arithmetic(ctx, left, right, op);
     stampComputeWidth(env.uni, id, widthType, ctx.stamps);
     if (op === OP_DIV) stampDivWidth(env.uni, id, widthType, ctx.stamps);
     return CMP_OPS.has(op) ? TBOOL : widthType;
@@ -678,7 +678,6 @@ export function checkProgram(
   acc?: Checked,
 ): Checked {
   const uni = acc?.uni ?? newUnifier();
-  resetLamWidths();
   let env: Env;
   let effects: Map<string, EffectSig>;
   if (acc !== undefined) {
@@ -702,7 +701,7 @@ export function checkProgram(
 
   const ctx: CheckContext = {
     nodes: prog.nodes, locs: prog.locs, uni, effects,
-    bindingTypes: [], nodeTypes: [], stamps: [], semToks: [],
+    numericVars: new Set(), bindingTypes: [], nodeTypes: [], stamps: [], semToks: [],
   };
   // Register all signatures before inferring expressions, including forward uses.
   for (const it of prog.items) {

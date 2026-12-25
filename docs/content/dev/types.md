@@ -105,6 +105,11 @@ in its own effect row, and `lambdaEffects` checks any declared row.
 effects from case bodies. `inferApp` handles operators and ordinary calls,
 resolving callback effects after argument unification.
 
+Arithmetic records unresolved operand variables in `CheckContext.numericVars`.
+At a lambda binding, `checkLamWidths` looks up the original parameter IDs,
+including captured uses in nested bodies, and checks their current unification
+roots. Each check starts with an empty set, including each REPL line.
+
 1. Register `effect` items (unannotated params become fresh variables) and
    type aliases.
 2. Infer each expression item; residual per-item effect rows land in

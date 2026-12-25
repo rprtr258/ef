@@ -81,3 +81,14 @@ test("checking a mismatched tuple return preserves the nested lambda annotation"
   for (const node of prog.nodes) Object.freeze(node);
   expect(() => checkProgram(prog)).toThrow("Type mismatch");
 });
+
+describe("numeric widths of lambda parameters", () => {
+  test("a nested lambda can constrain an outer parameter", () => {
+    expect(() => typeOf("outer :: fn(x) { fn(y) { x + x } };")).toThrow("e.g. x: i64");
+    expect(() => typeOf("outer :: fn(x) { fn(y) { y + y } };")).not.toThrow();
+  });
+
+  test("a later equality can join a parameter to a numeric operand", () => {
+    expect(() => typeOf("f :: fn(a, b) { b + b; a == b };")).toThrow("e.g. a: i64");
+  });
+});
