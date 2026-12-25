@@ -11,7 +11,7 @@
 import type {Checked} from "../../frontend/types.ts";
 import type {Type} from "../../frontend/unify.ts";
 import {Env, show, asSlice, mkSlice, mkTup, sliceElems, type Cont, type Native, type Outcome, type Value, num, type Closure} from "../../env.ts";
-import {NATIVE_BUILTINS, builtinRefs} from "../../frontend/analysis.ts";
+import {NATIVE_BUILTINS, classifyBuiltinRefs} from "../../frontend/analysis.ts";
 import type {Program} from "../../frontend/parser.ts";
 import {prepare, newCtx, rejectUnhandled, requireUnitEntry, type Ctx, type EffectInterp} from "../../frontend/pipeline.ts";
 import {toCps} from "../../frontend/cps.ts";
@@ -438,7 +438,7 @@ export function exec(prog: Program, ctx: Ctx, checked: Checked, trace?: RunTrace
   // never overwrites anything). ctx.args seeds the run-scoped `args`
   // builtin. CPS natives seed here too — their impls live in this module,
   // so builtins.ts's seedBuiltins cannot bind them.
-  const refs = builtinRefs(prog, ctx.checked.stamps);
+  const {refs} = classifyBuiltinRefs(prog, ctx.checked.stamps);
   seedBuiltins(ctx.env, refs, ctx.args);
   for (const name of NATIVE_BUILTINS)
     if (refs.has(name) && !ctx.env.vars.has(name))

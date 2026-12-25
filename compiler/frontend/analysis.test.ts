@@ -10,11 +10,11 @@ import {builtinParamNames} from "../builtin_table.ts";
 import {NATIVE_IMPLS} from "../backend/interpreter/eval.ts";
 import {BUILTIN_TABLE} from "../builtin_table.ts";
 import {newUnifier} from "./unify.ts";
-import {BUILTINS, EFFECT_OPS, NATIVE_BUILTINS, builtinRefs, builtinValueUses, collectEffectOps} from "./analysis.ts";
+import {BUILTINS, EFFECT_OPS, NATIVE_BUILTINS, classifyBuiltinRefs, collectEffectOps} from "./analysis.ts";
 import {OP_NEG} from "../ops.ts";
 
-const refs = (src: string) => builtinRefs(parseProgram(src));
-const vals = (src: string) => builtinValueUses(parseProgram(src));
+const refs = (src: string) => classifyBuiltinRefs(parseProgram(src)).refs;
+const vals = (src: string) => classifyBuiltinRefs(parseProgram(src)).values;
 const ops = (src: string) => collectEffectOps(parseProgram(src)).ops;
 const anyOp = (src: string) => collectEffectOps(parseProgram(src)).hasPerform;
 

@@ -66,35 +66,10 @@ export function collectEffectOps(prog: Program): {ops: string[], hasPerform: boo
   return {ops: [...ops], hasPerform};
 }
 
-// Every builtin the program references as a value: a bare sym that resolves
-// to no user binding and names a BUILTINS entry. Scope handling mirrors the
-// checker's binding order (types.ts `let` — the name is in scope in its own
-// value, so `len :: len` reads the binding's own value, not the builtin;
-// dlet fields bind before their value, mirroring the backend's discovery) —
-// a user let shadowing a builtin name keeps that builtin unreferenced. Any
-// reference (call site, argument, lambda body) marks it used; user code is
-// not dead-code-eliminated here.
-export function builtinRefs(
-  prog: Program,
-  // The checker's stamps table (Checked.stamps): an operator app with a
-  // numKind dispatches inline, not through the runtime trampoline.
-  numKinds?: readonly ({numKind?: string} | undefined)[],
-): Set<string> {
-  return classifyBuiltinRefs(prog, numKinds).refs;
-}
-// The subset of builtinRefs referenced as VALUES — anywhere except the
-// callee position of an app (a callee sym that names a builtin is a direct
-// call site, not a value reference). The wasm backend emits $CLO pool
-// closures only for these, and operator trampolines only for these (direct
-// operator call sites compile the computation inline instead).
-export function builtinValueUses(
+export function classifyBuiltinRefs(
   prog: Program,
   numKinds?: readonly ({numKind?: string} | undefined)[],
-): Set<string> {
-  return classifyBuiltinRefs(prog, numKinds).values;
-}
-
-function classifyBuiltinRefs(prog: Program, numKinds?: readonly ({numKind?: string} | undefined)[]): {refs: Set<string>, values: Set<string>} {
+): {refs: Set<string>, values: Set<string>} {
   type Sc = {names: Set<string>, parent: Sc | null};
   const bound = (sc: Sc, name: string): boolean => {
     for (let s: Sc | null = sc; s !== null; s = s.parent)

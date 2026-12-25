@@ -6,7 +6,7 @@ import {writeFileSync} from "node:fs";
 // top of wasm.ts.
 import binaryen from "binaryen";
 import {type Program} from "../../frontend/parser.ts";
-import {BUILTINS, EFFECT_OPS, builtinRefs, builtinValueUses, collectEffectOps} from "../../frontend/analysis.ts";
+import {BUILTINS, EFFECT_OPS, classifyBuiltinRefs, collectEffectOps} from "../../frontend/analysis.ts";
 import {_T, StaticDesc, WasmError, type Discovery, type IndexRegistrar, type Layout, type Opt} from "./wasm_types.ts";
 import {assertNever} from "../../assert.ts";
 import {BUILTIN_IMPORTS, DBGEMIT, HOST_IMPORTS, OPERATOR_OPS, SIGS, mapLikeFrameWords, vt} from "./wasm_tables.ts";
@@ -462,8 +462,8 @@ const OPT_PASSES: ((prog: Program, o: Opt) => void)[] = [
 // builtinRefs — shadowing-correct, checker-mirroring binding order):
 // layoutStatics/emitBuiltins emit only these.
 function treeShakeBuiltins(prog: Program, o: Opt): void {
-  o.valueBuiltins = builtinValueUses(prog, o.numKinds);
-  const refs = builtinRefs(prog, o.numKinds);
+  o.valueBuiltins = classifyBuiltinRefs(prog, o.numKinds).values;
+  const {refs} = classifyBuiltinRefs(prog, o.numKinds);
   // Trampolines: every referenced non-operator (their direct call sites
   // still call them); operators only when used as values, since operator
   // call sites compile inline.
