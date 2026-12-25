@@ -90,19 +90,25 @@ function mapAtoms(t: CTerm, f: (a: CAtom) => CAtom): void {
 
 // All atom positions of one node, including continuation operands — the
 // counting counterpart of mapAtoms (which skips k operands on purpose).
-function visitRefs(t: CTerm, f: (a: CAtom) => void): void {
+function* visitRefs(t: CTerm): Generator<CAtom> {
   switch (t.t) {
-    case "bind": case "dlet": case "assign": f(t.val); return;
-    case "let": mapPrimAtoms(t.rhs, (a) => { f(a); return a; }); return;
-    case "call": f(t.fn); for (const a of t.args) f(a); f(t.k); return;
-    case "dcall": f(t.fn); for (const a of t.args) f(a); return;
-    case "perform": for (const a of t.args) f(a); f(t.k); return;
-    case "jump": f(t.k); f(t.arg); return;
-    case "halt": f(t.v); return;
-    case "dret": f(t.v); return;
-    case "if": f(t.c); return;
-    case "letk": if (t.freeze !== undefined) for (const fr of t.freeze) f(fr.val); return;
-    case "handle": f(t.k); return;
+    case "bind": case "dlet": case "assign": yield t.val; return;
+    case "let":
+      switch (t.rhs.t) {
+      case "op": case "arr": for (const a of t.rhs.args) yield a; break;
+      case "as": yield t.rhs.arg; break;
+      case "field": yield t.rhs.obj; break;
+      default: assertNever(t.rhs);
+      } return;
+    case "call": yield t.fn; for (const a of t.args) yield a; yield t.k; return;
+    case "dcall": yield t.fn; for (const a of t.args) yield a; return;
+    case "perform": for (const a of t.args) yield a; yield t.k; return;
+    case "jump": yield t.k; yield t.arg; return;
+    case "halt": yield t.v; return;
+    case "dret": yield t.v; return;
+    case "if": yield t.c; return;
+    case "letk": if (t.freeze !== undefined) for (const fr of t.freeze) yield fr.val; return;
+    case "handle": yield t.k; return;
     case "mkfn": case "scope": return;
     default: assertNever(t);
   }
@@ -117,10 +123,10 @@ function countRefs(root: CTerm, name: string): number {
       for (const fr of t.freeze)
         if (fr.name === name)
           n++;
-    visitRefs(t, (a) => {
+    for (const a of visitRefs(t)) {
       if (a.t === "var" && a.name === name)
         n++;
-    });
+    }
     rewriteChildren(t, rec);
     return t;
   };
@@ -131,10 +137,10 @@ function countRefs(root: CTerm, name: string): number {
 function varUseCounts(root: CTerm): Map<string, number> {
   const uses = new Map<string, number>();
   const rec = (t: CTerm): CTerm => {
-    visitRefs(t, (a) => {
+    for (const a of visitRefs(t)) {
       if (a.t === "var")
         uses.set(a.name, (uses.get(a.name) ?? 0) + 1);
-    });
+    }
     rewriteChildren(t, rec);
     return t;
   };
