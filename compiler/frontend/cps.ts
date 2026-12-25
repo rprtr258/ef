@@ -189,7 +189,7 @@ function convert(c: Converter, id: ExprID, k: K): CTerm {
       return {
         t: "bind", name,
         val: {t: "var", name: e.v, stamp: c.stamps[id]?.numKind,
-          adaptFrom: (e as Expr & {adaptFrom?: string}).adaptFrom},
+          adaptFrom: c.stamps[id]?.adaptFrom},
         rest: kap(k, {t: "var", name}),
         };
     }

@@ -5,7 +5,7 @@ import {TANY, TBOOL, TFLOAT, TINT, TUNIT, TSTR, rowOf, tArr, tFun, tTup, type Ef
 import {BUILTIN_NAMES} from "./analysis.ts";
 import {showT, TypeError_} from "./type_display.ts";
 import {
-  FLOAT_NAMES, INT_NAMES, NUMERIC_NAMES, widthOf,
+  FLOAT_NAMES, INT_NAMES, NUMERIC_NAMES,
   type Env, type Unifier,
   newEnv, newUnifier,
   envExtend, envLookup,
@@ -93,6 +93,8 @@ type TokKinds = BinderCoverage | "sym";
 // slice, so per-line types must not leak across lines' ExprID spaces, and a
 // returned Checked keeps its own recordings alive via its own reference.
 type TokenRecorder = {
+  // Original type of each numeric binding whose read gets a fresh copy.
+  bindingTypes: (Type | undefined)[],
   nodeTypes: (Type | undefined)[],
   // Per-node backend stamps (stamps.ts NodeStamps — numKind/div/sus/typ):
   // written during inference and by the checkProgram post-passes, consumed
@@ -379,7 +381,7 @@ function inferNode(
       // Copied reads remember the binding's own type: after resolution the
       // checker marks reads whose site width diverged from the binding's
       // box width (the backends adapt the stored representation there).
-      if (t2 !== t) (e as Expr & {bindTyp?: Type}).bindTyp = t;
+      if (t2 !== t) rec.bindingTypes[id] = t;
       // Value-identifier highlighting: operator desugar syms never reach here
       // (the app case handles them without inferring the callee node).
       recordTok(rec, "sym", rec.locs[id]?.start, e.v, t2);
@@ -858,7 +860,7 @@ export function checkProgram(
     }
   }
 
-  const rec: TokenRecorder = {nodes: prog.nodes, locs: prog.locs, uni, effects, nodeTypes: [], stamps: [], semToks: []};
+  const rec: TokenRecorder = {nodes: prog.nodes, locs: prog.locs, uni, effects, bindingTypes: [], nodeTypes: [], stamps: [], semToks: []};
   for (const it of prog.items.filter(it => "effect" in it))
     recordEffect(rec, it.effect, {params: it.sig.params.map(t => t ?? uniFresh(uni)), ret: it.sig.ret, names: it.sig.names});
 
@@ -891,27 +893,7 @@ export function checkProgram(
     ? lastRes.name
     : undefined;
   uniResolveNums(uni);
-  stampNumKinds(uni, rec.nodeTypes, rec.stamps);
-  // Divergent reads: a per-read num-type copy may have flexed to a width
-  // different from the binding's own box width (one untyped binding read
-  // at several widths; the box rides the lowered default). Mark those reads so the backends adapt the stored
-  // representation instead of assuming the stamp's box shape.
-  for (let id = 0; id < rec.nodeTypes.length; id++) {
-    const t = rec.nodeTypes[id];
-    if (t === undefined) continue;
-    const n = prog.nodes[id];
-    if (n.t !== "sym") continue;
-    const src = n as Expr & {bindTyp?: Type, adaptFrom?: string};
-    if (src.bindTyp === undefined) continue;
-    const sw = widthOf(uniRes(uni, t));
-    const bt = uniRes(uni, src.bindTyp);
-    const bw = bt.tag === "prim" ? widthOf(bt) : null;
-    // Both widths come back lowered (widthOf maps num types to i64/f64), so
-    // the comparison holds for unlowered binding types too — the box rides
-    // the binding's lowered default even when the checker kept the num type.
-    if (sw !== null && bw !== null && bw.w !== sw.w)
-      src.adaptFrom = bw.w;
-  }
+  stampNumKinds(uni, rec.nodeTypes, rec.bindingTypes, rec.stamps);
   stampSuspension(prog.nodes, uni, rec.nodeTypes, rec.stamps);
 
   return {env, effects, uni, lastType: uniDeepRes(uni, lastType), lastNum, unhandled, semToks: rec.semToks, nodeTypes: rec.nodeTypes, stamps: rec.stamps};

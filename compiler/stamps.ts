@@ -29,7 +29,7 @@ import {assertNever} from "./assert.ts";
 import {STAMPED_OPS} from "./ops.ts";
 import {TypeError_} from "./frontend/type_display.ts";
 import {
-  FLOAT_NAMES, INT_NAMES, type Unifier, widthOf,
+  type Unifier, widthOf,
   uniFind, uniRes, uniResRow,
   type FunT, type NumName, type Type,
 } from "./frontend/unify.ts";
@@ -40,6 +40,7 @@ import type {Expr, ExprID} from "./frontend/parser.ts";
 // direct-style decision and the IR's func.typ.
 export type NodeStamps = {
   numKind?: string,
+  adaptFrom?: NumName,
   div?: NumName,
   sus?: boolean,
   typ?: FunT,
@@ -170,19 +171,26 @@ export function stampDivWidth(uni: Unifier, id: ExprID, widened: Type, stamps: (
 // float → f64 — the branch covers fresh literal num types and the shared
 // TINT/TFLOAT singletons alike). Unstamped nodes (type still an unbound var —
 // polymorphic uses) compute by value-based dispatch at runtime.
-export function stampNumKinds(uni: Unifier, nodeTypes: (Type | undefined)[], stamps: (NodeStamps | undefined)[]): void {
+export function stampNumKinds(
+  uni: Unifier,
+  nodeTypes: (Type | undefined)[],
+  bindingTypes: (Type | undefined)[],
+  stamps: (NodeStamps | undefined)[],
+): void {
   for (let id = 0; id < nodeTypes.length; id++) {
     const t = nodeTypes[id];
     if (t === undefined) continue;
-    const rt = uniRes(uni, t);
-    let w: NumName | null = null;
-    if (rt.tag === "prim") {
-      const n = rt.name as NumName;
-      if (INT_NAMES.has(n) || FLOAT_NAMES.has(n)) w = n;
-      else if (n === "int") w = "i64";
-      else if (n === "float") w = "f64";
-    }
-    if (w !== null) slot(stamps, id).numKind = w;
+    const width = widthOf(uniRes(uni, t));
+    if (width === null) continue;
+    const stamp = slot(stamps, id);
+    stamp.numKind = width.w;
+
+    // An untyped binding can be read at several widths. Adapt the stored
+    // value only where the read's resolved width differs from its box.
+    const binding = bindingTypes[id];
+    if (binding === undefined) continue;
+    const stored = widthOf(uniRes(uni, binding));
+    if (stored !== null && stored.w !== width.w) stamp.adaptFrom = stored.w;
   }
 }
 

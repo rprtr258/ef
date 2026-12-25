@@ -1,4 +1,6 @@
 import {test, expect, describe} from "bun:test";
+import {parseProgram} from "./parser.ts";
+import {checkProgram} from "./types.ts";
 import {prepare} from "./pipeline.ts";
 import {showT} from "./type_display.ts";
 
@@ -51,4 +53,16 @@ describe("effect rows check by subset, not equality", () => {
       handle { f() } case E(n) => k { n }
     `)).toThrow("effect mismatch: {  } ≠ { E }");
   });
+});
+
+test("numeric reads keep per-use widths on the checker stamps", () => {
+  const prog = parseProgram("x :: 42; y: i32 = x; z: f64 = x; x");
+  for (const node of prog.nodes) Object.freeze(node);
+  const {stamps} = checkProgram(prog);
+  const reads = prog.nodes.flatMap((e, id) => e.t === "sym" ? [stamps[id]] : []);
+  expect(reads).toEqual([
+    {numKind: "i32", adaptFrom: "i64"},
+    {numKind: "f64", adaptFrom: "i64"},
+    {numKind: "i64"},
+  ]);
 });

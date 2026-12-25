@@ -19,7 +19,7 @@ performed without a matching handler surface in the program's residual row.
 | `env` | checker `Env`; values are `Scheme` thunks (polymorphism); `lookupResolved` gives fully-resolved types | REPL continuation, `ef types` |
 | `lastType` | the last expression's type, fully resolved | value printing, `ef types` |
 | `unhandled` | residual top-level effect rows: performed ops with no matching handler in their subtree | `exec`'s fail-fast check ([Interpreter](eval.md)), the `_ : T ! { ops }` line of `ef types` |
-| node stamps | `nodeTypes` (type per `ExprID`), `stamps` (`NodeStamps` per `ExprID`: `numKind` width, `div` int/float division, `sus` suspension, lambda `typ`, `arrKind` literal shape, `fieldIdx` resolved field index, `asKind` conversion kind), `semToks` (value-identifier semantic tokens: `function` for fn-typed identifiers, `variable` otherwise — recorded at sym uses and binder sites for the [VS Code extension](../spec/vscode.md)) | the CPS converter (frontend/cps.ts), the evaluator's width normalization, the wasm emitter's per-node codegen |
+| node stamps | `nodeTypes` (type per `ExprID`), `stamps` (`NodeStamps` per `ExprID`: `numKind` width, `adaptFrom` stored width for divergent reads, `div` int/float division, `sus` suspension, lambda `typ`, `arrKind` literal shape, `fieldIdx` resolved field index, `asKind` conversion kind), `semToks` (value-identifier semantic tokens: `function` for fn-typed identifiers, `variable` otherwise — recorded at sym uses and binder sites for the [VS Code extension](../spec/vscode.md)) | the CPS converter (frontend/cps.ts), the evaluator's width normalization, the wasm emitter's per-node codegen |
 
 ## The type universe
 
@@ -102,10 +102,9 @@ generic row on the argument type.
    num types stay valid through checking — the REPL acc keeps them (per-read
    copies flex per use), while backends lower them to the defaults
    (`int` → `i64`, `float` → `f64`) via `widthOf` at every stamp site.
-   Divergent reads (one untyped binding read
-   at several widths) are marked `adaptFrom` so the backends adapt the
-   stored box's representation; stamps are then written from the resolved
-   types (`nodeTypes`, `stamps.numKind`, …).
+   When a read needs a different width from its binding, the same pass
+   records the stored width in `stamps[id].adaptFrom`. CPS conversion reads
+   both widths from the stamps, leaving parsed identifiers unchanged.
 
 ## Load-bearing rules
 
