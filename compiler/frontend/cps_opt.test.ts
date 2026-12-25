@@ -16,15 +16,15 @@ const run = (src: string): Value => runLine(newCtx(), src).value;
 // the optimized term and would catch a pass regression as leftover redex.
 const conv = (src: string): CIr => toCps(parseProgram(src));
 
-function walk(t: CTerm, f: (t: CTerm) => void): void {
-  f(t);
+function* walk(t: CTerm): Generator<CTerm> {
+  yield t;
   switch (t.t) {
-    case "letk": walk(t.body, f); walk(t.rest, f); return;
+    case "letk": yield* walk(t.body); yield* walk(t.rest); return;
     case "let": case "bind": case "mkfn": case "dlet": case "assign": case "scope":
-      walk(t.rest, f); return;
-    case "dcall": walk(t.rest, f); return;
-    case "if": walk(t.a, f); walk(t.b, f); return;
-    case "handle": walk(t.body, f); for (const c of t.cases) walk(c.body, f); return;
+      yield* walk(t.rest); return;
+    case "dcall": yield* walk(t.rest); return;
+    case "if": yield* walk(t.a); yield* walk(t.b); return;
+    case "handle": yield* walk(t.body); for (const c of t.cases) yield* walk(c.body); return;
     default: return;
   }
 }
@@ -35,7 +35,10 @@ function terms(ir: CIr): CTerm[] {
 
 function countNode(ir: CIr, pred: (t: CTerm) => boolean): number {
   let n = 0;
-  for (const t of terms(ir)) walk(t, (x) => { if (pred(x)) n++; });
+  for (const t of terms(ir))
+    for (const x of walk(t))
+      if (pred(x))
+        n++;
   return n;
 }
 
@@ -46,10 +49,10 @@ const bindsReading = (ir: CIr, name: string): number =>
 const freezeNames = (ir: CIr): Set<string> => {
   const s = new Set<string>();
   for (const t of terms(ir))
-    walk(t, (n) => {
+    for (const n of walk(t))
       if (n.t === "letk" && n.freeze !== undefined)
-        for (const fr of n.freeze) s.add(fr.name);
-    });
+        for (const fr of n.freeze)
+          s.add(fr.name);
   return s;
 };
 
@@ -94,9 +97,9 @@ const refsIn = (root: CTerm, name: string): number => {
 // Jumps to `name` in the subtree.
 const jumpsTo = (root: CTerm, name: string): number => {
   let n = 0;
-  walk(root, (t) => {
-    if (t.t === "jump" && t.k.t === "var" && t.k.name === name) n++;
-  });
+  for (const t of walk(root))
+    if (t.t === "jump" && t.k.t === "var" && t.k.name === name)
+      n++;
   return n;
 };
 
@@ -105,12 +108,12 @@ const jumpsTo = (root: CTerm, name: string): number => {
 const betaRemovable = (ir: CIr): number => {
   let n = 0;
   for (const t of terms(ir))
-    walk(t, (node) => {
-      if (node.t !== "letk" || node.norm !== undefined) return;
-      if (refsIn(node.body, node.name) !== 0 || refsIn(node.rest, node.name) !== 1) return;
-      if (jumpsTo(node.rest, node.name) !== 1) return;
+    for (const node of walk(t)) {
+      if (node.t !== "letk" || node.norm !== undefined) continue;
+      if (refsIn(node.body, node.name) !== 0 || refsIn(node.rest, node.name) !== 1) continue;
+      if (jumpsTo(node.rest, node.name) !== 1) continue;
       n++;
-    });
+    }
   return n;
 };
 
@@ -228,7 +231,9 @@ describe("cps_opt via toCps: dcall/dret through the rewrites", () => {
     expect(countNode(ir, (n) => n.t === "dcall")).toBe(2); // the two sum sites
     const dcalls: (CTerm & {t: "dcall"})[] = [];
     for (const t of terms(ir))
-      walk(t, (n) => { if (n.t === "dcall") dcalls.push(n); });
+      for (const n of walk(t))
+        if (n.t === "dcall")
+          dcalls.push(n);
     for (const d of dcalls) {
       expect(d.fn.t === "var" && !d.fn.name.startsWith("$")).toBe(true);
       // Splice rebinds ($il, from cps_inline.ts) legitimately read as args;
@@ -275,7 +280,8 @@ describe("cps_opt via toCps: cross-function inlining", () => {
     terms(ir).reduce((n, t) => n + termSize(t), 0);
   const termSize = (t: CTerm): number => {
     let n = 1;
-    walk(t, () => { n++; });
+    for (const _ of walk(t))
+      n++;
     return n;
   };
 
